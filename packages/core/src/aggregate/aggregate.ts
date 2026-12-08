@@ -9,9 +9,14 @@ export type Aggregate<S> = S & { readonly version: number };
 /**
  * 集約とその変更によって生成されたイベントのペア(AggregateWithEvents)
  *
- * コマンドは通常これを返す。
+ * コマンドは通常これを返す。`aggregateType` は集約の定義の `type` で、イベントの保存と配信に使う
+ * (集約の状態には含めない)。
  */
-export type Awe<A, E> = { readonly aggregate: A; readonly events: readonly E[] };
+export type Awe<A, E> = {
+  readonly aggregateType: string;
+  readonly aggregate: A;
+  readonly events: readonly E[];
+};
 
 /**
  * 集約の振る舞い
@@ -106,13 +111,14 @@ export function defineAggregate<
   const start = (event: I): Aggregate<S> => ({ ...initial.create(event), version: 1 });
 
   const emit = (aggregate: Aggregate<S>, events: readonly E[]): Awe<Aggregate<S>, I | E> => ({
+    aggregateType: type,
     aggregate: events.reduce(apply, aggregate),
     events,
   });
 
   return {
     type,
-    create: (event) => ({ aggregate: start(event), events: [event] }),
+    create: (event) => ({ aggregateType: type, aggregate: start(event), events: [event] }),
     emit: (aggregate, ...events) => emit(aggregate, events),
     emitIf: (aggregate, condition, build) => emit(aggregate, condition ? [build()] : []),
     emitAll: (aggregate, build) => emit(aggregate, build(aggregate)),
@@ -139,7 +145,11 @@ export function defineAggregate<
  */
 export function andThen<A, E>(awe: Awe<A, E>, f: (aggregate: A) => Awe<A, E>): Awe<A, E> {
   const next = f(awe.aggregate);
-  return { aggregate: next.aggregate, events: [...awe.events, ...next.events] };
+  return {
+    aggregateType: next.aggregateType,
+    aggregate: next.aggregate,
+    events: [...awe.events, ...next.events],
+  };
 }
 
 /**
