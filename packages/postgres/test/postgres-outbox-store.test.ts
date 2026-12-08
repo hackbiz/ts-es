@@ -7,8 +7,8 @@
 import { createOutboxRelay, type OutboxStatus, outboxEntry } from '@ts-es/core';
 import { createRecordingEventPublisher, dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresOutboxStore } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 const entry = (aggregateId: string, eventType: string) =>
   outboxEntry({

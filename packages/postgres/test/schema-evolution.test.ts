@@ -26,8 +26,8 @@ import {
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresEventStore } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 const LedgerId = defineAggregateId('LedgerId');
 type LedgerId = AggregateId<'LedgerId'>;

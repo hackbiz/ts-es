@@ -15,6 +15,7 @@ import {
   CounterId,
   counterEventSerializer,
 } from '../../testing/fixtures/counter.ts';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import {
   createPostgresDatabase,
   createPostgresEventStore,
@@ -22,7 +23,6 @@ import {
   createTransactionalEventDispatcher,
   type PostgresDatabase,
 } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 const viewRejected = { type: 'ViewRejected', message: '負の初期値は受け付けない' } as const;
 

@@ -12,8 +12,8 @@ import {
   CounterId,
   counterEventSerializer,
 } from '../../testing/fixtures/counter.ts';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresEventStore } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 const created = (
   id: string,

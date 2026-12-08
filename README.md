@@ -22,7 +22,7 @@ Kotlin 版 [hackbiz/eventsourcing](https://github.com/hackbiz/eventsourcing) の
 |---|---|
 | `@ts-es/core` | 集約、イベント、コマンドバス、メッセージング、Saga、Projection、各ストアの抽象 |
 | `@ts-es/postgres` | PostgreSQL 実装(イベントストア、Outbox、スナップショット、Saga など) |
-| `@ts-es/kafka` | Kafka 統合 |
+| `@ts-es/kafka` | Kafka 実装(EventPublisher / EventSubscriber) |
 | `@ts-es/otel` | OpenTelemetry によるメトリクスとトレーシング |
 | `@ts-es/testing` | インメモリ実装とテストフィクスチャ |
 | `examples/sample-app` | サンプルアプリ(SNS サービス) |
@@ -420,6 +420,48 @@ await either((raise) =>
 - 同じ集約への同時 append は 1 件だけが成功し、残りは `OptimisticLockError` になります。globalPosition は DB で直列に採番するため、重複もコミット順の逆転も起きません
 - Saga ストアの `updateWithCommands` は、同じ `database` から作った Saga コマンドストアと組み合わせると、状態の更新とコマンドの保存を 1 トランザクションで行います
 - スキーマは同梱のマイグレーション SQL `@ts-es/postgres/migrations/V1__es_baseline.sql`(Flyway の命名規約)を、マイグレーションツールや `psql` で適用して作ります
+
+### Kafka
+
+`@ts-es/kafka` は `EventPublisher` / `EventSubscriber` の Kafka 実装です。クライアントは [@platformatic/kafka](https://github.com/platformatic/kafka) を使います。Outbox Relay の配信先と EventConsumer の購読元にそのまま渡せます。
+
+```ts
+import { createEventConsumer, createOutboxRelay } from '@ts-es/core';
+import { createKafkaEventPublisher, createKafkaEventSubscriber, KafkaConfig } from '@ts-es/kafka';
+
+const kafkaConfig = KafkaConfig.create({
+  bootstrapServers: 'kafka-1:9092,kafka-2:9092',
+  producerConfig: { linger: 5 }, // @platformatic/kafka のプロデューサーのオプション(既定値より優先)
+  consumerConfig: { sessionTimeout: 30_000 }, // コンシューマーのオプション
+  subscriberBufferCapacity: 256, // 未読のメッセージがこの数に達したらフェッチを止める
+});
+
+const publisher = createKafkaEventPublisher(kafkaConfig);
+const relay = createOutboxRelay({ outboxStore, eventPublisher: publisher });
+
+const consumer = createEventConsumer({
+  subscriber: createKafkaEventSubscriber(kafkaConfig),
+  config: {
+    groupId: 'notification-service',
+    errorStrategy: 'DEAD_LETTER',
+    dlq: { publisher, topicResolver: KafkaConfig.dlqTopicFor }, // <topic>.dlq(既定と同じ)
+  },
+  eventSerializer: serializer,
+});
+
+relay.start();
+consumer.start();
+// 終了時
+await consumer.stop();
+await relay.stop();
+await publisher.close();
+```
+
+- プロデューサーの既定は acks=all・冪等(idempotent)・リトライ 3 回です。存在しないトピックはブローカーに作らせます(`autocreateTopics: true`)
+- オフセットは手動コミットです。`ReceivedMessage.commit()` はコミットの完了で解決し、失敗は例外で伝えます。コミット済みオフセットが無いパーティションは `consumerConfig.fallbackMode`(既定は `'earliest'`)から読みます
+- バックプレッシャ: 下流が遅く未読のメッセージが `subscriberBufferCapacity` に達すると、ブローカーからのフェッチを止め、読まれたら再開します。heartbeat は続くため、グループから追放されません
+- リバランスでパーティションが他のインスタンスに移ると、引き継ぎ先がコミット済みオフセットの次から再配信します(at-least-once。重複はあり得ます)
+- 購読は反復を途中で終える(`break`)か `subscriber.close()` で止まり、コンシューマーはグループを抜けます
 
 ### テスト
 

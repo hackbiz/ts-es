@@ -4,7 +4,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 
-const migration = new URL('../../migrations/V1__es_baseline.sql', import.meta.url);
+const migration = new URL('../../postgres/migrations/V1__es_baseline.sql', import.meta.url);
 
 /**
  * テストファイル単位で PostgreSQL コンテナを起動し、各テストの前に指定テーブルを空にする

@@ -2,8 +2,8 @@
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
 import { orderSagaState, orderSagaStateSerializer } from '../../testing/fixtures/order-saga.ts';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresSagaStore } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 const HOUR = 60 * 60 * 1000;
 

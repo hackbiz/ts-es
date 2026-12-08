@@ -70,7 +70,7 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - TIMESTAMP(タイムゾーンなし)には UTC の時刻を保存する。書き込みは ISO-8601 文字列、読み出しは `AT TIME ZONE 'UTC'` で timestamptz に戻す
    - DB エラーの判定は `instanceof` ではなく SQLSTATE と制約名で行う(pg が複数インストールされても判定できるように)
    - マイグレーション SQL は `packages/postgres/migrations/` に置き、`@ts-es/postgres/migrations/*` で公開する。SQL が唯一の定義なので、移植元の `MigrationParityTest`(Exposed のテーブル定義との乖離検出)は移植しない
-   - 統合テストは Testcontainers(`postgres:19-alpine`)で、テストファイルごとにコンテナを起動して同梱のマイグレーション SQL を適用する(`packages/postgres/test/support/postgres.ts`)
+   - 統合テストは Testcontainers(`postgres:19-alpine`)で、テストファイルごとにコンテナを起動して同梱のマイグレーション SQL を適用する(`packages/testing/fixtures/postgres.ts`)
    - スナップショット系のストア(`createPostgresSnapshotStore(database, serializer)` / `createPostgresSnapshotRequestStore(database)`)は P5 で実装済み
    - P6 で追加: `createPostgresOutboxStore(database)` / `createPostgresProjectionCheckpoint(database)` / `createPostgresSagaStore(database, serializer)` / `createPostgresSagaCommandStore(database)` / `createTransactionalEventDispatcher({ database, eventStore, eventSerializer, outboxStore?, topicResolver?, syncHandlers?, publishMode? })`
    - Outbox のクレームは `SELECT … FOR UPDATE SKIP LOCKED`(同じ集約に他インスタンスの有効なクレームがあれば集約ごと除外)→ UPDATE の順で、1 トランザクションで行う。`markAsFailed` は retry_count の増加と DEAD への遷移を 1 つの UPDATE の式で行い、存在しない ID は例外
@@ -90,8 +90,20 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - `SagaStore` は Saga タイプをまたぐため状態を `SagaState` で扱う(スナップショットストアと同じ)。バージョンは `SagaStateEnvelope` で運び、状態には含めない
    - Saga コマンドの配送: `createSagaCommandDelivery({ commandStore, serializer, dispatcher, maxRetryCount?, logger? })` を `createSagaManager` の `config.commandDelivery` に渡すと at-least-once(状態の更新とコマンドの保存を 1 トランザクション → 即時ディスパッチ → `createSagaCommandWorker` が回収)。`createCommandBusSagaCommandDispatcher(commandBus)` は raise された `DomainError` を `cause` に持つ `Error` に変換して投げる。`dispatchAll` は移植しない
    - インメモリ実装と Saga のフィクスチャ(`packages/testing/fixtures/order-saga.ts`)は `@ts-es/testing` 側。`StandaloneOutboxRelay` は移植しない(`start()` / `stop()` と `signal` で足りる)
-10. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-11. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+10. **Kafka(`@ts-es/kafka`)**
+   - クライアントは `@platformatic/kafka`(純 TypeScript・ESM)。`kafkajs` はメンテナンス停止、`@confluentinc/kafka-javascript` は Node ABI ごとのネイティブバイナリに依存するため採らない(issue #8 のコメント)。パブリッシャー・サブスクライバーがクライアントを内部で作るため、通常の dependency にする
+   - `KafkaConfig` は型と同名の値(`create(init?)` / `development()` / `dockerCompose()` / `dlqTopicFor(topic)` / `toProducerOptions(config)` / `toConsumerOptions(config, groupId)`)。`producerConfig` / `consumerConfig` は移植元の文字列の Map ではなく、クライアントのオプションの部分オブジェクトで、既定値より優先される
+   - 既定値は移植元の Properties に対応させる: `acks: -1`(all)/ `idempotent: true` / `retries: 3` / `autocommit: false` / `fallbackMode: 'earliest'`(`auto.offset.reset`)。Java クライアントに合わせて `autocreateTopics: true`
+   - `createKafkaEventPublisher(config?)` はプロデューサーを最初の公開で作る。`publishBatch` は 1 回の send で送る
+   - `createKafkaEventSubscriber(config?)` の `subscribe` は反復を始めたときにコンシューマーを作り、コミット済みオフセットの次から読む。反復の終了(`break`)か `close()` でコンシューマーを閉じてグループを抜ける。`close()` 後の `subscribe` はすぐに終わる
+   - バックプレッシャは `MessagesStream`(Readable)の `highWaterMark = subscriberBufferCapacity` で、満杯の間はフェッチを止める(移植元の pause / resume に当たる)。heartbeat は読み出しと独立して続く
+   - リバランスはクライアントに任せる。`commit()` は即時に送り、剥奪されたパーティションへのコミットはしない(引き継ぎ先が再配信する)。移植元と違い、剥奪されたパーティションのバッファ済みメッセージを破棄しない(重複はあり得るが欠落しない)
+   - `commit()` はコミットの完了で解決し、失敗は例外。購読の終了後の `commit()` は例外(クライアント単体では何もせずに成功するため、ラッパーで判定する)。offset / timestamp(bigint)は `Number.isSafeInteger` を検証して number、payload はコピーしたプレーンな `Uint8Array`
+   - ログは出さない(移植元のログは info / debug と、例外として伝える失敗のログだけ)
+   - 統合テストは `@testcontainers/kafka` の `KafkaContainer`(`confluentinc/cp-kafka:8.4.1`、KRaft。Node 版は `apache/kafka` イメージに未対応)を `packages/kafka/test/support/kafka.ts` で起動する。ブローカーの一時停止は Docker の pause / unpause
+   - 完了条件(Outbox → Kafka → Consumer がブローカーの一時停止と再開をまたいでも欠落・順序逆転しない)は、移植元の integration-tests の `MultiInstanceOutboxKafkaTest` を移植した `packages/kafka/test/outbox-kafka.test.ts` で検証する。PostgreSQL のヘルパー `usePostgres` は `packages/testing/fixtures/postgres.ts` に置く
+11. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+12. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
@@ -109,6 +121,8 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
 | `SagaTransition`(sealed class) | `type` タグ付きの判別共用体 + 同名のファクトリ |
 | `suspend` / `Flow` | `Promise` / `AsyncIterable` + `AbortSignal` |
 | Exposed `suspendTransaction`(reuse-or-create) | `AsyncLocalStorage` によるトランザクション伝播 |
+| `KafkaConfig`(data class + Properties) | `KafkaConfig`(型と同名の値)+ `@platformatic/kafka` のオプション |
+| `KafkaConsumer` の pause / resume と `ConsumerRebalanceListener` | `MessagesStream` の `highWaterMark` とクライアントのリバランス処理 |
 | `Long` | `number`(DB の BIGINT は number に変換) |
 | `Instant` | `Date`(保存は ISO-8601 文字列) |
 | `Uuid.generateV7()` | UUIDv7 |

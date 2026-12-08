@@ -2,8 +2,8 @@
 // (移植元には単体テストが無いため、ProjectionCheckpoint の契約を PostgreSQL で検証する)
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresProjectionCheckpoint } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 describe.runIf(await dockerTestsEnabled())('PostgresProjectionCheckpoint', () => {
   const postgres = usePostgres({ truncate: ['projection_checkpoints'] });

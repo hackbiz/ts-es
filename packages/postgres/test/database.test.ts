@@ -3,8 +3,8 @@
 import { either } from '@ts-es/core';
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 describe.runIf(await dockerTestsEnabled())('PostgresDatabase.transaction', () => {
   const postgres = usePostgres({ truncate: ['command_idempotency'] });

@@ -3,12 +3,12 @@ import { pendingSagaCommand } from '@ts-es/core';
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
 import { orderSagaState, orderSagaStateSerializer } from '../../testing/fixtures/order-saga.ts';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import {
   createPostgresDatabase,
   createPostgresSagaCommandStore,
   createPostgresSagaStore,
 } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 const pendingCommand = (commandType = 'ReserveInventoryCommand') =>
   pendingSagaCommand({

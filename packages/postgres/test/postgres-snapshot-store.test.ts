@@ -8,8 +8,8 @@ import {
   CounterId,
   counterSnapshotSerializer,
 } from '../../testing/fixtures/counter.ts';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresSnapshotStore } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 describe.runIf(await dockerTestsEnabled())('PostgresSnapshotStore', () => {
   const postgres = usePostgres({ truncate: ['snapshots'] });
