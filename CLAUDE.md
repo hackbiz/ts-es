@@ -28,10 +28,17 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - `initial` は `{ event: 初期化イベントの type, create: (初期化イベント) => 状態 }`(Kotlin の `AggregateFactory`)。`evolve` は初期化後のイベントを状態に適用する純粋関数
    - 集約は `Aggregate<S>`(状態 + `version`)。version はフレームワークが管理し、状態に含められない
    - 定義オブジェクトが `create(初期化イベント)` / `emit(集約, ...イベント)` / `reconstitute(イベント列)` を持つ。`create` と `emit` は `Awe` を返し、1イベントごとに version を1進める
-   - コマンドは `Awe`(`{ aggregate, events }`)を返す。`emit` / `emitIf` / `emitAll` / `andThen` で合成する(`emitIf` / `emitAll` は P1)
+   - コマンドは `Awe`(`{ aggregate, events }`)を返す。`emit` / `emitIf` / `emitAll` は集約を受け取って `Awe` を返し、`andThen` で連鎖する。保存時の楽観ロックには `expectedVersion(awe)` を使う
    - 使用例は `packages/core/test/fixtures/counter.ts` と README を参照
-3. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-4. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+3. **イベントとシリアライズ**
+   - イベントは `defineEvent({ type, aliases?, schema, defaults? })` で定義し、型は `EventOf<typeof X>` で得る。`schema` は Standard Schema 準拠で、ペイロード(`type` を除くフィールド)の検証と変換を担う
+   - イベントの `type` は判別子であり永続化識別子(eventType)でもある。旧識別子は `aliases` に残す
+   - `createEventSerializer([...定義])` がシリアライザを作る。ペイロードは `type` を除いた JSON(Kotlin 版と同じ形)。識別子の重複は構築時に例外
+   - シリアライザとイベントストアのインフラ境界は例外で失敗を通知し、リポジトリが `DeserializationError` に変換する
+4. **値オブジェクトと集約ID**: `stringValue(name, options)` / `value(name, { validate })` / `defineAggregateId(name)` がブランド型のファクトリを返す。Kotlin 版のスコープ(`ValueReconstructionScope` など)は移植しない
+5. **リポジトリ・ストア**: `createEventSourcedRepository` / `createTimeTravelRepository` などのファクトリ関数がオブジェクトを返す。集約の状態は `id` を持つ。`InMemoryEventStore` は `@ts-es/testing` に置く
+6. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+7. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
@@ -95,4 +102,5 @@ pnpm test         # Vitest(*.test.ts)と型テスト(*.test-d.ts)
 ```
 
 - テストは `packages/*/test/` に置く。型テストは `*.test-d.ts` に `expectTypeOf` / `@ts-expect-error` で書く
+- テストと型チェックでは、パッケージ間の import(`@ts-es/core` など)をビルド前のソースで解決する(`vitest.config.ts` の alias と `tsconfig.json` の paths)。パッケージを追加したら両方に足す
 - CI(`.github/workflows/ci.yml`)は lint → typecheck → build → test を実行する
