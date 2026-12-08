@@ -12,6 +12,33 @@ export {
   defineAggregateId,
   type InvalidAggregateIdFormat,
 } from './aggregate/aggregate-id.ts';
+export {
+  type Command,
+  CommandId,
+  type CommandMetadata,
+  type CommandResult,
+  commandMetadata,
+  createCommand,
+  toEventMetadata,
+} from './command/command.ts';
+export {
+  type CommandBus,
+  type CommandBusError,
+  type CommandBusMiddleware,
+  type CommandHandler,
+  type HandlerNotFound,
+  type SimpleCommandBusBuilder,
+  simpleCommandBusBuilder,
+  withMiddleware,
+} from './command/command-bus.ts';
+export { createEventDispatchMiddleware } from './command/event-dispatch-middleware.ts';
+export {
+  type CommandError,
+  type CommandIdempotencyStore,
+  createIdempotencyMiddleware,
+  type DuplicateCommand,
+} from './command/idempotency.ts';
+export { type CommandLogger, createLoggingCommandBus } from './command/logging-command-bus.ts';
 export type {
   AggregateNotFound,
   DeserializationError,
@@ -45,6 +72,25 @@ export {
   type EventOf,
   type EventSchema,
 } from './event/event.ts';
+export { dispatchAwe, type EventDispatcher } from './messaging/event-dispatcher.ts';
+export {
+  type EventHandler,
+  type EventHandlerBuilder,
+  eventHandler,
+} from './messaging/event-handler.ts';
+export type { EventPublisher, PublishMessage } from './messaging/event-publisher.ts';
+export {
+  type EventSubscriber,
+  type ReceivedMessage,
+  receivedMessage,
+} from './messaging/event-subscriber.ts';
+export type { PublishMode } from './messaging/publish-mode.ts';
+export {
+  createAggregateTypeTopicResolver,
+  createEventTypeTopicResolver,
+  createSingleTopicResolver,
+  type TopicResolver,
+} from './messaging/topic-resolver.ts';
 export {
   createEventSourcedRepository,
   createTimeTravelRepository,

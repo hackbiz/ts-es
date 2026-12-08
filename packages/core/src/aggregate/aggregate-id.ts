@@ -38,6 +38,11 @@ export type AggregateIdFactory<N extends string> = {
 const UUID_PATTERN =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
+/** UUID の文字列表現(大文字・小文字を問わない)かどうか */
+export function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
 /**
  * 集約IDを定義する
  *
@@ -53,7 +58,7 @@ export function defineAggregateId<const N extends string>(name: N): AggregateIdF
   return {
     generate: () => brand(generateUuidV7()),
     create: (raise, value) => {
-      ensure(raise, UUID_PATTERN.test(value), () => ({
+      ensure(raise, isUuid(value), () => ({
         type: 'InvalidAggregateIdFormat',
         invalidValue: value,
         reason: `Invalid UUID format: ${value}`,
@@ -61,7 +66,7 @@ export function defineAggregateId<const N extends string>(name: N): AggregateIdF
       return brand(value);
     },
     unsafeFrom: (value) => {
-      if (!UUID_PATTERN.test(value)) {
+      if (!isUuid(value)) {
         throw new Error(`${name} の値が UUID の形式ではありません: ${value}`);
       }
       return brand(value);

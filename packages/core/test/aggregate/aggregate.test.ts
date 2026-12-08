@@ -26,6 +26,20 @@ describe('emit', () => {
     expect(result.events).toEqual([{ type: 'CounterIncremented', counterId: id, amount: 5 }]);
   });
 
+  it('集約タイプ(定義の type)を Awe に持たせる', () => {
+    const counter = createCounter(id, 10).aggregate;
+
+    expect(increment(counter, 5).aggregateType).toBe('Counter');
+    expect(
+      Counter.emitIf(counter, false, () => ({
+        type: 'CounterIncremented',
+        counterId: id,
+        amount: 1,
+      })).aggregateType,
+    ).toBe('Counter');
+    expect(Counter.emitAll(counter, () => []).aggregateType).toBe('Counter');
+  });
+
   it('複数イベントを順に fold し、全イベントを発行順に保持する', () => {
     const counter = createCounter(id, 10).aggregate;
 
@@ -61,6 +75,7 @@ describe('create', () => {
     expect(result.aggregate.value).toBe(10);
     expect(result.aggregate.version).toBe(1);
     expect(result.events).toEqual([{ type: 'CounterCreated', counterId: id, initialValue: 10 }]);
+    expect(result.aggregateType).toBe('Counter');
   });
 });
 
@@ -97,6 +112,7 @@ describe('andThen', () => {
       { type: 'CounterCreated', counterId: id, initialValue: 10 },
       { type: 'CounterIncremented', counterId: id, amount: 5 },
     ]);
+    expect(result.aggregateType).toBe('Counter');
   });
 
   it('3段以上の連鎖でもイベントが欠落しない', () => {

@@ -28,7 +28,8 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - `initial` は `{ event: 初期化イベントの type, create: (初期化イベント) => 状態 }`(Kotlin の `AggregateFactory`)。`evolve` は初期化後のイベントを状態に適用する純粋関数
    - 集約は `Aggregate<S>`(状態 + `version`)。version はフレームワークが管理し、状態に含められない
    - 定義オブジェクトが `create(初期化イベント)` / `emit(集約, ...イベント)` / `reconstitute(イベント列)` を持つ。`create` と `emit` は `Awe` を返し、1イベントごとに version を1進める
-   - コマンドは `Awe`(`{ aggregate, events }`)を返す。`emit` / `emitIf` / `emitAll` は集約を受け取って `Awe` を返し、`andThen` で連鎖する。保存時の楽観ロックには `expectedVersion(awe)` を使う
+   - コマンドは `Awe`(`{ aggregateType, aggregate, events }`)を返す。`emit` / `emitIf` / `emitAll` は集約を受け取って `Awe` を返し、`andThen` で連鎖する。保存時の楽観ロックには `expectedVersion(awe)` を使う
+   - `Awe.aggregateType` は定義の `type` で、イベントの保存と配信(`dispatchAwe` / イベント自動ディスパッチ)に使う。集約の状態には含めない(#3 で変更)
    - 使用例は `packages/core/test/fixtures/counter.ts` と README を参照
 3. **イベントとシリアライズ**
    - イベントは `defineEvent({ type, aliases?, schema, defaults? })` で定義し、型は `EventOf<typeof X>` で得る。`schema` は Standard Schema 準拠で、ペイロード(`type` を除くフィールド)の検証と変換を担う
@@ -37,8 +38,16 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - シリアライザとイベントストアのインフラ境界は例外で失敗を通知し、リポジトリが `DeserializationError` に変換する
 4. **値オブジェクトと集約ID**: `stringValue(name, options)` / `value(name, { validate })` / `defineAggregateId(name)` がブランド型のファクトリを返す。Kotlin 版のスコープ(`ValueReconstructionScope` など)は移植しない
 5. **リポジトリ・ストア**: `createEventSourcedRepository` / `createTimeTravelRepository` などのファクトリ関数がオブジェクトを返す。集約の状態は `id` を持つ。`InMemoryEventStore` は `@ts-es/testing` に置く
-6. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-7. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+6. **コマンドバスとメッセージング**
+   - コマンドは `type` タグ付きのプレーンオブジェクト `Command<T, R>`。結果の型 `R`(`Awe`)は型上だけのプロパティで運び、`CommandBus.dispatch` の戻り値型はコマンドの型から推論される
+   - 値は `createCommand<C>({ type, ...fields })` で作る。commandId(UUIDv7)と metadata を省略すると構築時に一度だけ生成する(Kotlin の `SimpleCommand`)
+   - `simpleCommandBusBuilder().register(type, handler).build()` がコマンドの `type` でルーティングする。未登録は `HandlerNotFound` を raise、重複登録は構築時に例外
+   - コマンドハンドラ・ミドルウェア・`EventDispatcher`・イベントハンドラは `raise: Raise<DomainError>` を第1引数に取り、同期・非同期のどちらで結果を返してもよい
+   - ミドルウェアは `withMiddleware(bus, ...middlewares)` で先頭から順に適用する。ロギングは core に依存を足さず、`info(message)` を持つロガー(既定は `console`)を受け取る
+   - イベントハンドラの DSL は `eventHandler<E>(({ on, onEvent }) => …)`。イベントの `type` でルーティングする
+   - `InMemoryCommandIdempotencyStore` は `@ts-es/testing` に置く。使用例は `packages/core/test/fixtures/counter-commands.ts` と README を参照
+7. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+8. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
@@ -47,6 +56,8 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
 | `@EventGroup` / `@SourcedEvent`(KSP) | スキーマ(Standard Schema 準拠)からの型推論 + 実行時シリアライザ。イベントの `type` / `aliases` は明示リテラル |
 | `@StringValue` / `@Value`(KSP) | branded type + ファクトリ(`create(raise, value)` / `unsafeFrom(value)`) |
 | sealed interface のイベント・エラー | `type` タグ付きの判別共用体(readonly なプレーンオブジェクト) |
+| KClass によるルーティング(コマンドバス、イベントハンドラ DSL) | `type` 文字列によるルーティング |
+| SLF4J | `info(message)` を持つロガー(既定は `console`) |
 | `suspend` / `Flow` | `Promise` / `AsyncIterable` + `AbortSignal` |
 | Exposed `suspendTransaction`(reuse-or-create) | `AsyncLocalStorage` によるトランザクション伝播 |
 | `Long` | `number`(DB の BIGINT は number に変換) |
