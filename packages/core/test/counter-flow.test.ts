@@ -4,6 +4,14 @@
 import { createInMemoryEventStore } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
 import {
+  Counter,
+  type CounterEvent,
+  CounterId,
+  counterEventSerializer,
+  createCounter,
+  increment,
+} from '../../testing/fixtures/counter.ts';
+import {
   type AggregateNotFound,
   type Awe,
   createEventSourcedRepository,
@@ -15,14 +23,6 @@ import {
   expectedVersion,
   type Raise,
 } from '../src/index.ts';
-import {
-  Counter,
-  type CounterEvent,
-  CounterId,
-  counterEventSerializer,
-  createCounter,
-  increment,
-} from './fixtures/counter.ts';
 
 const setup = () => {
   const eventStore = createInMemoryEventStore(counterEventSerializer);

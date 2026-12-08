@@ -1,6 +1,11 @@
 import { describe, expectTypeOf, it } from 'vitest';
+import {
+  Counter,
+  type CounterEvent,
+  CounterId,
+  createCounter,
+} from '../../../testing/fixtures/counter.ts';
 import { type Awe, andThen, defineAggregate } from '../../src/index.ts';
-import { Counter, type CounterEvent, CounterId, createCounter } from '../fixtures/counter.ts';
 
 const id = CounterId.generate();
 

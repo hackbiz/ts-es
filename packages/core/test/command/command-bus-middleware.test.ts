@@ -1,6 +1,10 @@
 // 移植元: framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/command/CommandBusMiddlewareTest.kt
 import { describe, expect, it } from 'vitest';
 import {
+  createCounterCommand,
+  createCounterHandler,
+} from '../../../testing/fixtures/counter-commands.ts';
+import {
   type CommandBusMiddleware,
   type DomainError,
   either,
@@ -8,7 +12,6 @@ import {
   simpleCommandBusBuilder,
   withMiddleware,
 } from '../../src/index.ts';
-import { createCounterCommand, createCounterHandler } from '../fixtures/counter-commands.ts';
 
 const counterBus = () =>
   simpleCommandBusBuilder().register('CreateCounter', createCounterHandler).build();

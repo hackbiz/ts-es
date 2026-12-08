@@ -1,5 +1,16 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import {
+  type Counter,
+  type CounterEvent,
+  CounterId,
+  createCounter,
+} from '../../../testing/fixtures/counter.ts';
+import {
+  type CreateCounterCommand,
+  createCounterCommand,
+  createCounterHandler,
+} from '../../../testing/fixtures/counter-commands.ts';
+import {
   type Awe,
   type Command,
   type CommandHandler,
@@ -10,12 +21,6 @@ import {
   type Result,
   simpleCommandBusBuilder,
 } from '../../src/index.ts';
-import { type Counter, type CounterEvent, CounterId, createCounter } from '../fixtures/counter.ts';
-import {
-  type CreateCounterCommand,
-  createCounterCommand,
-  createCounterHandler,
-} from '../fixtures/counter-commands.ts';
 
 const bus = simpleCommandBusBuilder().register('CreateCounter', createCounterHandler).build();
 

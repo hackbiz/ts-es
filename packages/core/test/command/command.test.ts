@@ -3,9 +3,12 @@
 // - framework/src/commonMain/kotlin/com/oghrk/es/command/Command.kt(CommandMetadata.toEventMetadata)
 // SimpleCommandTest のうち data class の equals / copy に関するケースは TypeScript に対応する概念がないため移植しない
 import { describe, expect, it } from 'vitest';
+import { CounterId } from '../../../testing/fixtures/counter.ts';
+import {
+  type CreateCounterCommand,
+  createCounterCommand,
+} from '../../../testing/fixtures/counter-commands.ts';
 import { CommandId, commandMetadata, createCommand, toEventMetadata } from '../../src/index.ts';
-import { CounterId } from '../fixtures/counter.ts';
-import { type CreateCounterCommand, createCounterCommand } from '../fixtures/counter-commands.ts';
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

@@ -1,5 +1,12 @@
 // 移植元: framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/command/EventDispatchMiddlewareTest.kt
 import { describe, expect, it } from 'vitest';
+import { Counter, CounterId, increment } from '../../../testing/fixtures/counter.ts';
+import {
+  createCounterCommand,
+  createCounterHandler,
+  type IncrementCounterCommand,
+  incrementCounterCommand,
+} from '../../../testing/fixtures/counter-commands.ts';
 import {
   type CommandHandler,
   commandMetadata,
@@ -13,13 +20,6 @@ import {
   simpleCommandBusBuilder,
   withMiddleware,
 } from '../../src/index.ts';
-import { Counter, CounterId, increment } from '../fixtures/counter.ts';
-import {
-  createCounterCommand,
-  createCounterHandler,
-  type IncrementCounterCommand,
-  incrementCounterCommand,
-} from '../fixtures/counter-commands.ts';
 
 type DispatchCall = {
   readonly aggregateId: string;

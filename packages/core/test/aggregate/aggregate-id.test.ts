@@ -1,8 +1,8 @@
 // 移植元: framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/core/aggregate/AggregateIdCompanionTest.kt
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { CounterId } from '../../../testing/fixtures/counter.ts';
 import { either } from '../../src/index.ts';
-import { CounterId } from '../fixtures/counter.ts';
 
 describe('generate', () => {
   it('有効なIDを生成する', () => {

@@ -1,8 +1,8 @@
 // 移植元: framework/src/commonMain/kotlin/com/oghrk/es/core/event/EventEnvelope.kt / DomainEvent.kt
 // asCausationMetadata の挙動は framework/src/jvmTest/**/messaging/EventDispatcherAweTest.kt も参照
 import { describe, expect, it } from 'vitest';
+import { type CounterEvent, CounterId } from '../../../testing/fixtures/counter.ts';
 import { asCausationMetadata, eventEnvelope, eventMetadata } from '../../src/index.ts';
-import { type CounterEvent, CounterId } from '../fixtures/counter.ts';
 
 const id = CounterId.generate();
 const payload: CounterEvent = { type: 'CounterIncremented', counterId: id, amount: 1 };

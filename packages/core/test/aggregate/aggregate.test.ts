@@ -3,7 +3,6 @@
 // - framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/core/aggregate/AggregateFactoryTest.kt
 // - framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/core/aggregate/AggregateWithEventsTest.kt
 import { describe, expect, it } from 'vitest';
-import { andThen, either, expectedVersion, type Raise } from '../../src/index.ts';
 import {
   adjust,
   Counter,
@@ -12,7 +11,8 @@ import {
   createCounter,
   decrement,
   increment,
-} from '../fixtures/counter.ts';
+} from '../../../testing/fixtures/counter.ts';
+import { andThen, either, expectedVersion, type Raise } from '../../src/index.ts';
 
 const id = CounterId.generate();
 
