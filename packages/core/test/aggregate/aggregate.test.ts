@@ -1,13 +1,20 @@
 // 移植元:
 // - framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/core/aggregate/AggregateRootTest.kt
 // - framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/core/aggregate/AggregateFactoryTest.kt
-// - framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/core/aggregate/AggregateWithEventsTest.kt(andThen)
-// toAwe / emitIf / emitAll / expectedVersion は P1 で移植する
+// - framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/core/aggregate/AggregateWithEventsTest.kt
 import { describe, expect, it } from 'vitest';
-import { andThen, either, type Raise } from '../../src/index.ts';
-import { adjust, Counter, createCounter, decrement, increment } from '../fixtures/counter.ts';
+import { andThen, either, expectedVersion, type Raise } from '../../src/index.ts';
+import {
+  adjust,
+  Counter,
+  type CounterEvent,
+  CounterId,
+  createCounter,
+  decrement,
+  increment,
+} from '../fixtures/counter.ts';
 
-const id = 'counter-1';
+const id = CounterId.generate();
 
 describe('emit', () => {
   it('イベントを適用した新しい状態と発行イベントのペアを返す', () => {
@@ -110,6 +117,137 @@ describe('andThen', () => {
 
     const result = either((raise: Raise<CounterLocked>) =>
       andThen(createCounter(id, 0), () => raise({ type: 'CounterLocked' })),
+    );
+
+    expect(result).toEqual({ ok: false, error: { type: 'CounterLocked' } });
+  });
+});
+
+describe('emit の連鎖(Step パターン)', () => {
+  it('イベントなしの emit は空のイベントリストを持つ Awe を返す(toAwe 相当)', () => {
+    const counter = createCounter(id, 0).aggregate;
+
+    const awe = Counter.emit(counter);
+
+    expect(awe.aggregate).toBe(counter);
+    expect(awe.events).toEqual([]);
+  });
+
+  it('イベントを apply して version を進め、events に追記する', () => {
+    const result = andThen(createCounter(id, 10), (counter) =>
+      Counter.emit(counter, { type: 'CounterIncremented', counterId: id, amount: 5 }),
+    );
+
+    expect(result.aggregate.value).toBe(15);
+    expect(result.aggregate.version).toBe(2);
+    expect(result.events).toEqual([
+      { type: 'CounterCreated', counterId: id, initialValue: 10 },
+      { type: 'CounterIncremented', counterId: id, amount: 5 },
+    ]);
+  });
+
+  it('連鎖後も expectedVersion が apply 開始前の version と一致する', () => {
+    const base = createCounter(id, 0).aggregate;
+
+    const result = andThen(
+      Counter.emit(base, { type: 'CounterIncremented', counterId: id, amount: 3 }),
+      (counter) => Counter.emit(counter, { type: 'CounterDecremented', counterId: id, amount: 1 }),
+    );
+
+    expect(result.aggregate.value).toBe(2);
+    expect(result.aggregate.version).toBe(base.version + 2);
+    expect(expectedVersion(result)).toBe(base.version);
+  });
+});
+
+describe('emitIf', () => {
+  it('条件が true のときイベントを emit する', () => {
+    const result = andThen(createCounter(id, 0), (counter) =>
+      Counter.emitIf(counter, true, () => ({
+        type: 'CounterIncremented',
+        counterId: id,
+        amount: 7,
+      })),
+    );
+
+    expect(result.aggregate.value).toBe(7);
+    expect(result.events).toHaveLength(2);
+  });
+
+  it('条件が false のとき build を評価せず何も変えない', () => {
+    let built = false;
+
+    const result = andThen(createCounter(id, 0), (counter) =>
+      Counter.emitIf(counter, false, () => {
+        built = true;
+        return { type: 'CounterIncremented', counterId: id, amount: 7 };
+      }),
+    );
+
+    expect(built).toBe(false);
+    expect(result.aggregate.value).toBe(0);
+    expect(result.aggregate.version).toBe(1);
+    expect(result.events).toHaveLength(1);
+  });
+
+  it('build 内から呼び出し元の raise にエラーを送れる', () => {
+    type CounterLocked = { readonly type: 'CounterLocked' };
+
+    const result = either((raise: Raise<CounterLocked>) =>
+      Counter.emitIf(createCounter(id, 0).aggregate, true, () => raise({ type: 'CounterLocked' })),
+    );
+
+    expect(result).toEqual({ ok: false, error: { type: 'CounterLocked' } });
+  });
+});
+
+describe('emitAll', () => {
+  it('build に直前 emit 適用後の集約を渡す', () => {
+    let observed = -1;
+
+    andThen(
+      andThen(createCounter(id, 0), (counter) => increment(counter, 5)),
+      (counter) =>
+        Counter.emitAll(counter, (current) => {
+          observed = current.value;
+          return [{ type: 'CounterIncremented', counterId: id, amount: current.value }];
+        }),
+    );
+
+    expect(observed).toBe(5);
+  });
+
+  it('生成されたイベントを順に apply し version を件数分進める', () => {
+    const result = andThen(createCounter(id, 10), (counter) =>
+      Counter.emitAll(counter, () => [
+        { type: 'CounterIncremented', counterId: id, amount: 5 },
+        { type: 'CounterDecremented', counterId: id, amount: 3 },
+      ]),
+    );
+
+    expect(result.aggregate.value).toBe(12);
+    expect(result.aggregate.version).toBe(3);
+    expect(result.events).toEqual<CounterEvent[]>([
+      { type: 'CounterCreated', counterId: id, initialValue: 10 },
+      { type: 'CounterIncremented', counterId: id, amount: 5 },
+      { type: 'CounterDecremented', counterId: id, amount: 3 },
+    ]);
+    expect(expectedVersion(result)).toBe(0);
+  });
+
+  it('空リストを返した場合は何も変えない', () => {
+    const result = andThen(createCounter(id, 10), (counter) => Counter.emitAll(counter, () => []));
+
+    expect(result.aggregate.value).toBe(10);
+    expect(result.aggregate.version).toBe(1);
+    expect(result.events).toHaveLength(1);
+  });
+
+  it('build 内から呼び出し元の raise にエラーを送れる', () => {
+    type CounterLocked = { readonly type: 'CounterLocked' };
+
+    const result = either((raise: Raise<CounterLocked>) =>
+      Counter.emitAll(createCounter(id, 0).aggregate, () => raise({ type: 'CounterLocked' })),
     );
 
     expect(result).toEqual({ ok: false, error: { type: 'CounterLocked' } });

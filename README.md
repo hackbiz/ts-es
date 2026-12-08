@@ -4,7 +4,7 @@ TypeScript による DDD(ドメイン駆動設計)+ イベントソーシング 
 Kotlin 版 [hackbiz/eventsourcing](https://github.com/hackbiz/eventsourcing) の移植です。
 
 > [!NOTE]
-> 現在は実装前の段階です。進捗は [Issues](https://github.com/hackbiz/ts-es/issues) のフェーズ別 issue を参照してください。
+> 現在は開発中です。進捗は [Issues](https://github.com/hackbiz/ts-es/issues) のフェーズ別 issue を参照してください。
 
 ## 目指すもの
 
@@ -29,18 +29,39 @@ Kotlin 版 [hackbiz/eventsourcing](https://github.com/hackbiz/eventsourcing) の
 
 ## 使い方(開発中)
 
-失敗しうる関数は `raise: Raise<E>` を第1引数に取り、境界で `either` が `Result<E, A>` を返します。
+失敗しうる関数は `raise: Raise<E>` を第1引数に取り、境界で `either` が `Result<E, A>` を返します。イベントのペイロードは [Standard Schema](https://standardschema.dev/) 準拠のスキーマ(zod、Valibot、ArkType など)で定義します。
 
 ```ts
-import { type Aggregate, defineAggregate, either, ensure, type Raise } from '@ts-es/core';
+import { z } from 'zod';
+import {
+  type Aggregate,
+  type AggregateId,
+  andThen,
+  createEventSerializer,
+  createEventSourcedRepository,
+  defineAggregate,
+  defineAggregateId,
+  defineEvent,
+  either,
+  ensure,
+  type EventOf,
+  type Raise,
+} from '@ts-es/core';
 
-type CounterCreated = { readonly type: 'CounterCreated'; readonly counterId: string };
-type CounterIncremented = {
-  readonly type: 'CounterIncremented';
-  readonly counterId: string;
-  readonly amount: number;
-};
-type CounterState = { readonly id: string; readonly value: number };
+const CounterId = defineAggregateId('CounterId');
+type CounterId = AggregateId<'CounterId'>;
+const counterId = z.string().transform((value) => CounterId.unsafeFrom(value));
+
+// type はイベントの判別子であり、永続化識別子でもある
+const CounterCreated = defineEvent({ type: 'CounterCreated', schema: z.object({ counterId }) });
+type CounterCreated = EventOf<typeof CounterCreated>;
+const CounterIncremented = defineEvent({
+  type: 'CounterIncremented',
+  schema: z.object({ counterId, amount: z.number() }),
+});
+type CounterIncremented = EventOf<typeof CounterIncremented>;
+
+type CounterState = { readonly id: CounterId; readonly value: number };
 type InvalidAmount = { readonly type: 'InvalidAmount'; readonly amount: number };
 
 const Counter = defineAggregate({
@@ -62,15 +83,24 @@ const increment = (raise: Raise<InvalidAmount>, counter: Counter, amount: number
   return Counter.emit(counter, { type: 'CounterIncremented', counterId: counter.id, amount });
 };
 
-const created = Counter.create({ type: 'CounterCreated', counterId: 'c-1' });
-const result = either((raise: Raise<InvalidAmount>) => increment(raise, created.aggregate, 5));
-// => { ok: true, value: { aggregate: { id: 'c-1', value: 5, version: 2 }, events: [...] } }
+const id = CounterId.generate();
+const result = either((raise: Raise<InvalidAmount>) =>
+  andThen(Counter.create({ type: 'CounterCreated', counterId: id }), (counter) =>
+    increment(raise, counter, 5),
+  ),
+);
+// => { ok: true, value: { aggregate: { id, value: 5, version: 2 }, events: [...] } }
 
-// 保存済みイベントからの再構築
-Counter.reconstitute([...created.events, ...(result.ok ? result.value.events : [])]);
+// 保存済みイベントからの再構築(eventStore は EventStore の実装)
+const serializer = createEventSerializer([CounterCreated, CounterIncremented]);
+const repository = createEventSourcedRepository({ eventStore, serializer, aggregate: Counter });
+const found = await either((raise) => repository.findById(raise, id));
+// => Result<EventStoreError, Counter | undefined>
 ```
 
-`raise` はシグナルを throw して処理を中断します。`either` のブロック内で `try/catch` を使う場合、自分が扱わない例外は再 throw してください。シグナルを握りつぶしてブロックが正常終了すると、`either` は誤用として例外を投げます。
+- 値オブジェクトは `stringValue('Title', { minLength: 1, maxLength: 100 })` / `value('Money', { validate })` で定義します
+- テストでは `@ts-es/testing` の `createInMemoryEventStore(serializer)` をイベントストアとして使えます
+- `raise` はシグナルを throw して処理を中断します。`either` のブロック内で `try/catch` を使う場合、自分が扱わない例外は再 throw してください。シグナルを握りつぶしてブロックが正常終了すると、`either` は誤用として例外を投げます
 
 ## 開発
 
