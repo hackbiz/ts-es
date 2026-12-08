@@ -1,10 +1,28 @@
 {
   "name": "@ts-es/kafka",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Kafka 実装(EventPublisher / EventSubscriber)",
+  "keywords": [
+    "event-sourcing",
+    "cqrs",
+    "kafka",
+    "outbox"
+  ],
+  "homepage": "https://github.com/hackbiz/ts-es/tree/main/packages/kafka#readme",
+  "bugs": {
+    "url": "https://github.com/hackbiz/ts-es/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hackbiz/ts-es.git",
+    "directory": "packages/kafka"
+  },
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -12,8 +30,13 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
@@ -22,7 +45,6 @@
     "@ts-es/core": "workspace:*"
   },
   "devDependencies": {
-    "@testcontainers/kafka": "12.2.2",
     "@ts-es/postgres": "workspace:*",
     "@ts-es/testing": "workspace:*",
     "testcontainers": "12.2.2"

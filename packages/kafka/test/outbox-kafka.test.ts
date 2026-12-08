@@ -12,9 +12,9 @@ import { createOutboxRelay, type OutboxRelayConfig, outboxEntry } from '@ts-es/c
 import { createPostgresDatabase, createPostgresOutboxStore } from '@ts-es/postgres';
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { useKafka } from '../../testing/fixtures/kafka.ts';
 import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createKafkaEventPublisher, createKafkaEventSubscriber } from '../src/index.ts';
-import { useKafka } from './support/kafka.ts';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;

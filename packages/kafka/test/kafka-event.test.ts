@@ -5,12 +5,12 @@
 import { createEventConsumer, type ReceivedMessage } from '@ts-es/core';
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
+import { useKafka } from '../../testing/fixtures/kafka.ts';
 import {
   createKafkaEventPublisher,
   createKafkaEventSubscriber,
   KafkaConfig,
 } from '../src/index.ts';
-import { useKafka } from './support/kafka.ts';
 
 const TIMEOUT = 60_000;
 
