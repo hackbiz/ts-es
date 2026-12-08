@@ -1,0 +1,38 @@
+{
+  "name": "@ts-es/otel",
+  "version": "0.0.0",
+  "description": "OpenTelemetry によるメトリクスとトレーシング",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@ts-es/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": "^1.10.0"
+  },
+  "devDependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.1.2",
+    "@opentelemetry/sdk-metrics": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "@testcontainers/postgresql": "12.2.2",
+    "@ts-es/postgres": "workspace:*",
+    "@ts-es/testing": "workspace:*",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
+    "testcontainers": "12.2.2"
+  }
+}
