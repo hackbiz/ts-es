@@ -54,8 +54,18 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - インメモリ実装は、実装するインターフェースと同じフェーズで追加する(スナップショット系は P5、Saga / Outbox / Projection 系は P6)
    - 共有フィクスチャ(Counter とそのコマンド)は公開しない `packages/testing/fixtures/` に置き、各パッケージのテストから相対パスで参照する
    - Docker ガードは `dockerTestsEnabled()`(`CI=true` なら常に true、それ以外は Testcontainers がランタイムを見つけられるか)。`testcontainers` は `@ts-es/testing` の optional な peer dependency
-8. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-9. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+8. **PostgreSQL(`@ts-es/postgres`)**
+   - DB クライアントは `pg`(node-postgres)。利用者が `Pool` を作って渡すため peer dependency にする
+   - `createPostgresDatabase(pool)` がトランザクション境界 `transaction(block, { isolationLevel?, topLevel? })` を返す。reuse-or-create で、進行中のトランザクションは PostgresDatabase ごとの `AsyncLocalStorage` で伝播する。ブロックが例外(raise のシグナルを含む)を投げたらロールバックして投げ直す。`topLevel: true` は Exposed の `inTopLevelSuspendTransaction`
+   - ストアはファクトリ関数(`createPostgresEventStore(database, serializer)` など)で、すべての DB アクセスを `database.transaction` で行う
+   - BIGINT は文字列で受け取り、`Number.isSafeInteger` を検証して number にする(範囲外は例外)。bytea はコピーしたプレーンな `Uint8Array` で返す
+   - TIMESTAMP(タイムゾーンなし)には UTC の時刻を保存する。書き込みは ISO-8601 文字列、読み出しは `AT TIME ZONE 'UTC'` で timestamptz に戻す
+   - DB エラーの判定は `instanceof` ではなく SQLSTATE と制約名で行う(pg が複数インストールされても判定できるように)
+   - マイグレーション SQL は `packages/postgres/migrations/` に置き、`@ts-es/postgres/migrations/*` で公開する。SQL が唯一の定義なので、移植元の `MigrationParityTest`(Exposed のテーブル定義との乖離検出)は移植しない
+   - 統合テストは Testcontainers(`postgres:19-alpine`)で、テストファイルごとにコンテナを起動して同梱のマイグレーション SQL を適用する(`packages/postgres/test/support/postgres.ts`)
+   - スナップショット系のストアは P5、Outbox・Saga・Projection 系のストアと TransactionalEventDispatcher は P6 で、インターフェースと一緒に実装する(#5 のコメント)
+9. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+10. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
