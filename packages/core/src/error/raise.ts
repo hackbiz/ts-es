@@ -118,6 +118,15 @@ function fail<E, A>(scope: RaiseScope, thrown: unknown): Result<E, A> {
   throw thrown;
 }
 
+/**
+ * catch した値が raise のシグナルかどうか
+ *
+ * ライブラリ内の try/catch で、シグナルを他の例外と区別して再 throw するために使う(公開しない)。
+ */
+export function isRaiseSignal(thrown: unknown): boolean {
+  return thrown instanceof RaiseSignal;
+}
+
 function isPromiseLike<A>(value: A | PromiseLike<A>): value is PromiseLike<A> {
   return (
     (typeof value === 'object' || typeof value === 'function') &&

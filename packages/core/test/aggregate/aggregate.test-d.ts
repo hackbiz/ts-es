@@ -1,25 +1,27 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { type Awe, andThen, defineAggregate } from '../../src/index.ts';
-import { Counter, type CounterEvent, createCounter } from '../fixtures/counter.ts';
+import { Counter, type CounterEvent, CounterId, createCounter } from '../fixtures/counter.ts';
+
+const id = CounterId.generate();
 
 describe('defineAggregate', () => {
   it('集約は状態に version を加えた型になる', () => {
-    expectTypeOf(createCounter('a').aggregate).toEqualTypeOf<Counter>();
+    expectTypeOf(createCounter(id).aggregate).toEqualTypeOf<Counter>();
     expectTypeOf<Counter>().toEqualTypeOf<
-      { readonly id: string; readonly value: number } & {
+      { readonly id: CounterId; readonly value: number } & {
         readonly version: number;
       }
     >();
   });
 
   it('コマンドは集約と全イベント型の Awe を返す', () => {
-    expectTypeOf(createCounter('a')).toEqualTypeOf<Awe<Counter, CounterEvent>>();
+    expectTypeOf(createCounter(id)).toEqualTypeOf<Awe<Counter, CounterEvent>>();
   });
 
   it('初期化イベントは既存の集約に emit できない', () => {
-    const counter = createCounter('a').aggregate;
+    const counter = createCounter(id).aggregate;
     // @ts-expect-error 初期化イベントは create でのみ発行する
-    Counter.emit(counter, { type: 'CounterCreated', counterId: 'a', initialValue: 0 });
+    Counter.emit(counter, { type: 'CounterCreated', counterId: id, initialValue: 0 });
   });
 
   it('initial.event は初期化イベントの type と一致しなければならない', () => {
@@ -44,9 +46,26 @@ describe('defineAggregate', () => {
   });
 });
 
+describe('emitIf / emitAll', () => {
+  it('初期化後のイベントだけを受け付け、Awe を返す', () => {
+    const counter = createCounter(id).aggregate;
+    expectTypeOf(
+      Counter.emitIf(counter, true, () => ({
+        type: 'CounterIncremented',
+        counterId: id,
+        amount: 1,
+      })),
+    ).toEqualTypeOf<Awe<Counter, CounterEvent>>();
+    expectTypeOf(Counter.emitAll(counter, () => [])).toEqualTypeOf<Awe<Counter, CounterEvent>>();
+
+    // @ts-expect-error 初期化イベントは create でのみ発行する
+    Counter.emitAll(counter, () => [{ type: 'CounterCreated', counterId: id, initialValue: 0 }]);
+  });
+});
+
 describe('andThen', () => {
   it('Awe の型を保つ', () => {
-    expectTypeOf(andThen(createCounter('a'), (c) => Counter.emit(c))).toEqualTypeOf<
+    expectTypeOf(andThen(createCounter(id), (c) => Counter.emit(c))).toEqualTypeOf<
       Awe<Counter, CounterEvent>
     >();
   });

@@ -1,2 +1,1 @@
-// インメモリ実装とテストフィクスチャは P1 / P3 で追加する
-export {};
+export { createInMemoryEventStore } from './in-memory-event-store.ts';

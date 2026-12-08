@@ -1,9 +1,7 @@
 // 移植元:
 // - framework/src/commonMain/kotlin/com/oghrk/es/core/aggregate/AggregateRoot.kt
 // - framework/src/commonMain/kotlin/com/oghrk/es/core/aggregate/AggregateFactory.kt
-
-/** 集約が扱うイベント。`type` タグ付きの判別共用体 */
-export type AggregateEvent = { readonly type: string };
+import type { DomainEvent } from '../event/event.ts';
 
 /** 集約。状態にフレームワークが管理する version を加えたもの */
 export type Aggregate<S> = S & { readonly version: number };
@@ -25,14 +23,31 @@ export type Awe<A, E> = { readonly aggregate: A; readonly events: readonly E[] }
 export type AggregateDefinition<
   T extends string,
   S,
-  I extends AggregateEvent,
-  E extends AggregateEvent,
+  I extends DomainEvent,
+  E extends DomainEvent,
 > = {
   readonly type: T;
   /** 初期化イベントから新規集約(version = 1)を生成し、そのイベントと共に返す */
   create(event: I): Awe<Aggregate<S>, I | E>;
   /** イベントを順に適用した新しい集約と、発行したイベントを返す。1イベントごとに version を1進める */
   emit(aggregate: Aggregate<S>, ...events: readonly E[]): Awe<Aggregate<S>, I | E>;
+  /**
+   * 条件が true の場合のみ `build` のイベントを {@link emit} する。false なら `build` を評価しない
+   *
+   * 条件は呼び出し時点で評価される。{@link andThen} の連鎖内で使う場合は、連鎖途中の集約の
+   * フィールドではなく、コマンド冒頭で取り出した値を条件にすること。
+   */
+  emitIf(aggregate: Aggregate<S>, condition: boolean, build: () => E): Awe<Aggregate<S>, I | E>;
+  /**
+   * 集約から生成したイベントリストを順に {@link emit} する
+   *
+   * 「直前のイベント適用後の状態を引数に取る純関数」へのディスパッチ用。条件分岐は
+   * {@link emitIf} に閉じること。
+   */
+  emitAll(
+    aggregate: Aggregate<S>,
+    build: (aggregate: Aggregate<S>) => readonly E[],
+  ): Awe<Aggregate<S>, I | E>;
   /**
    * イベントリストから集約を復元する。空リストでは undefined を返す
    *
@@ -70,8 +85,8 @@ export type AggregateDefinition<
 export function defineAggregate<
   const T extends string,
   S extends object,
-  I extends AggregateEvent,
-  E extends AggregateEvent,
+  I extends DomainEvent,
+  E extends DomainEvent,
 >(definition: {
   readonly type: T;
   readonly initial: {
@@ -90,10 +105,17 @@ export function defineAggregate<
 
   const start = (event: I): Aggregate<S> => ({ ...initial.create(event), version: 1 });
 
+  const emit = (aggregate: Aggregate<S>, events: readonly E[]): Awe<Aggregate<S>, I | E> => ({
+    aggregate: events.reduce(apply, aggregate),
+    events,
+  });
+
   return {
     type,
     create: (event) => ({ aggregate: start(event), events: [event] }),
-    emit: (aggregate, ...events) => ({ aggregate: events.reduce(apply, aggregate), events }),
+    emit: (aggregate, ...events) => emit(aggregate, events),
+    emitIf: (aggregate, condition, build) => emit(aggregate, condition ? [build()] : []),
+    emitAll: (aggregate, build) => emit(aggregate, build(aggregate)),
     reconstitute: (events) => {
       const [first, ...rest] = events;
       if (first === undefined) return undefined;
@@ -118,4 +140,14 @@ export function defineAggregate<
 export function andThen<A, E>(awe: Awe<A, E>, f: (aggregate: A) => Awe<A, E>): Awe<A, E> {
   const next = f(awe.aggregate);
   return { aggregate: next.aggregate, events: [...awe.events, ...next.events] };
+}
+
+/**
+ * イベント保存時に期待する集約バージョン(イベント適用前のバージョン)
+ *
+ * コマンド実行後の集約はイベント数分だけ version が進んでいるため、保存時の楽観ロックには
+ * `aggregate.version - events.length` を渡す。
+ */
+export function expectedVersion(awe: Awe<Aggregate<unknown>, unknown>): number {
+  return awe.aggregate.version - awe.events.length;
 }
