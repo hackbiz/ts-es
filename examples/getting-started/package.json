@@ -1,0 +1,23 @@
+{
+  "name": "@ts-es/getting-started",
+  "version": "0.0.0",
+  "private": true,
+  "description": "README の Getting Started(最小構成)。main.ts は README のコードと同じ内容に保つ",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node main.ts"
+  },
+  "dependencies": {
+    "@ts-es/core": "workspace:*",
+    "@ts-es/postgres": "workspace:*",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "12.2.2",
+    "@ts-es/testing": "workspace:*",
+    "@types/pg": "8.23.1",
+    "testcontainers": "12.2.2"
+  }
+}

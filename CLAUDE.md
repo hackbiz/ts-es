@@ -73,7 +73,7 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - 統合テストは Testcontainers(`postgres:19-alpine`)で、テストファイルごとにコンテナを起動して同梱のマイグレーション SQL を適用する(`packages/testing/fixtures/postgres.ts`)
    - スナップショット系のストア(`createPostgresSnapshotStore(database, serializer)` / `createPostgresSnapshotRequestStore(database)`)は P5 で実装済み
    - P6 で追加: `createPostgresOutboxStore(database)` / `createPostgresProjectionCheckpoint(database)` / `createPostgresSagaStore(database, serializer)` / `createPostgresSagaCommandStore(database)` / `createTransactionalEventDispatcher({ database, eventStore, eventSerializer, outboxStore?, topicResolver?, syncHandlers?, publishMode? })`
-   - Outbox のクレームは `SELECT … FOR UPDATE SKIP LOCKED`(同じ集約に他インスタンスの有効なクレームがあれば集約ごと除外)→ UPDATE の順で、1 トランザクションで行う。`markAsFailed` は retry_count の増加と DEAD への遷移を 1 つの UPDATE の式で行い、存在しない ID は例外
+   - Outbox のクレームは `pg_advisory_xact_lock` でクレーム同士を直列化 → `SELECT … FOR UPDATE SKIP LOCKED`(同じ集約に他インスタンスの有効なクレームがあれば集約ごと除外)→ UPDATE の順で、1 トランザクションで行う。直列化は移植元に無いが、無いと並行するクレームが同じ集約を分け合い順序が逆転する(P9、issue #10 のコメント)。`markAsFailed` は retry_count の増加と DEAD への遷移を 1 つの UPDATE の式で行い、存在しない ID は例外
    - 複数のストアをまたぐ原子性(TransactionalEventDispatcher のイベント保存 + Outbox + 同期ハンドラー、Saga ストアの `updateWithCommands`)は `database.transaction` の reuse で実現する。そのため組み合わせるストアは同じ `database` から作る
    - TransactionalEventDispatcher の Outbox の eventType はイベントの `type`。OUTBOX / BOTH で `outboxStore` / `topicResolver` が無ければ構築時に例外。公開モード指定のオーバーロードと単一イベント版は移植せず、`withPublishMode(mode)` で代える
    - プロジェクションのギャップ検出は持たない(移植元と同じ)。イベントストアが globalPosition の採番をコミットまで直列化することで読み飛ばしを防ぎ、`packages/postgres/test/projection-catch-up.test.ts` で検証する
@@ -100,7 +100,7 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - リバランスはクライアントに任せる。`commit()` は即時に送り、剥奪されたパーティションへのコミットはしない(引き継ぎ先が再配信する)。移植元と違い、剥奪されたパーティションのバッファ済みメッセージを破棄しない(重複はあり得るが欠落しない)
    - `commit()` はコミットの完了で解決し、失敗は例外。購読の終了後の `commit()` は例外(クライアント単体では何もせずに成功するため、ラッパーで判定する)。offset / timestamp(bigint)は `Number.isSafeInteger` を検証して number、payload はコピーしたプレーンな `Uint8Array`
    - ログは出さない(移植元のログは info / debug と、例外として伝える失敗のログだけ)
-   - 統合テストは `@testcontainers/kafka` の `KafkaContainer`(`confluentinc/cp-kafka:8.4.1`、KRaft。Node 版は `apache/kafka` イメージに未対応)を `packages/kafka/test/support/kafka.ts` で起動する。ブローカーの一時停止は Docker の pause / unpause
+   - 統合テストは `@testcontainers/kafka` の `KafkaContainer`(`confluentinc/cp-kafka:8.4.1`、KRaft。Node 版は `apache/kafka` イメージに未対応)を `packages/testing/fixtures/kafka.ts` で起動する(P9 でサンプルアプリと共有するため移動)。ブローカーの一時停止は Docker の pause / unpause
    - 完了条件(Outbox → Kafka → Consumer がブローカーの一時停止と再開をまたいでも欠落・順序逆転しない)は、移植元の integration-tests の `MultiInstanceOutboxKafkaTest` を移植した `packages/kafka/test/outbox-kafka.test.ts` で検証する。PostgreSQL のヘルパー `usePostgres` は `packages/testing/fixtures/postgres.ts` に置く
 11. **フレームワーク配線と可観測性(`createEventSourcingFramework` / `@ts-es/otel`)**
    - フレームワークは `@ts-es/postgres` の `createEventSourcingFramework(options)`(移植元は framework-jdbc)。Builder ではなくオプションオブジェクトで、必須は `database` と `eventSerializer`(移植元が暗黙に使う Exposed のグローバル接続を明示する。ServiceLoader による自動発見は移植しない)
@@ -115,8 +115,18 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - Saga の計測は移植元どおり SagaManager を包む `EventHandler`(`createMetricsSagaEventHandler` / `createTracedSagaEventHandler`)で、フレームワークは自動配線しない。Outbox Relay のメトリクスは移植元と同じく、デコレータの `processOnce` を呼んだときだけ記録される(`start()` のポーリングは包んだ Relay 自身の `processOnce` を呼ぶ)
    - トレーシングは `createTracingHelper({ tracerProvider, propagateCorrelationId? })` の `withSpan(name, options, block)`。`context.with` でスパンをアクティブにし、非同期境界をまたぐ伝播は OTel のコンテキストマネージャー(Node では `AsyncLocalStorageContextManager`)に任せる。raise しうるブロックは `withRaiseSpan(raise, …)` で、内側の `either` で受けて `raised=true` を付け、外側に raise し直す(core の `isRaiseSignal` は公開しない)
    - テストは `packages/otel/test/support/otel.ts`(OTel SDK の `MeterProvider` + `collect()` する MetricReader、`TracerProvider` + `InMemorySpanExporter`)。SDK のスパンのエクスポートは非同期なので `forceFlush` してから読む
-12. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-13. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+12. **サンプルアプリ・統合テスト・公開準備(P9)**
+   - `examples/sample-app`(private の `@ts-es/sample-app`)は移植元の sample-app の SNS サービス(User / FriendRequest / Diary / EmailRegistration)。層構成(`domain/model` / `domain/service` / `application/{command,handler,event-handler}` / `query` / `infrastructure`)を移植元に揃え、配線は `src/sample-app.ts` の `createSampleApp({ database, publishMode?, eventPublisher? })`
+   - Read Model は SQLite ではなく PostgreSQL(`examples/sample-app/migrations/V1__sample_read_model.sql`、TIMESTAMPTZ)。同期ハンドラーが `database.transaction` の reuse でイベントの保存と同じトランザクションで更新する
+   - ドメインサービス(`createFriendRequestService`)はリポジトリではなくドメインのクエリインターフェース(`FriendRequestQueries`)に依存し、非同期。移植元のハンドラーにある `when`(メールアドレスの予約の新規作成か再予約か)はドメインの `reserveEmail(raise, existing, …)` に移す。移植元で未使用のクエリとエラー型は移植しない
+   - `EmailRegistrationId.fromEmail` は Java の `UUID.nameUUIDFromBytes` 互換の UUIDv3(MD5)。移植元の `DockerVerification` は `src/main.ts` + `compose.yaml`(`pnpm start`)
+   - 完了条件(サンプルアプリに型アサーション・例外の throw・version の手計算が無い)は `examples/sample-app/test/showcase.test.ts` がコメントを除いたソースを正規表現で検査する(TypeScript 7 はコンパイラ API を JS に公開しないため)
+   - README の Getting Started は `examples/getting-started/main.ts` と同一で、`test/readme.test.ts` が README のコードブロック(`<!-- getting-started:… -->` の直後)との一致・インストールするパッケージ・データベースの手順を検証し、Testcontainers の PostgreSQL に対して `node main.ts` を子プロセスで実行する。README を変えたら `main.ts` も変える
+   - 統合テスト: マルチインスタンスのイベントストアと Saga の重複配信は `packages/postgres/test/`(`multi-instance-event-store.test.ts` / `saga-duplicate-delivery.test.ts`)。`usePostgres({ truncate, migrations? })` は追加のマイグレーションを適用でき、`pause()` / `unpause()` でコンテナを一時停止する
+   - ドキュメントは README(概要と Getting Started)と `docs/*.md`(機能別のガイド、運用ガイド、リリース手順)に分ける
+   - 公開: 5 パッケージのバージョンを揃え(`0.1.0`)、`publishConfig`(`access: public` / `provenance: true`)・`repository.directory`・`engines`・`files`(`dist` / `src`、postgres は `migrations` も)・パッケージごとの README / LICENSE を持つ。`test/package-manifests.test.ts` がマニフェストと `pnpm pack --dry-run` の中身を検証する(ビルド済みの `dist` を見る)。`.github/workflows/release.yml` が `v*` タグで検証後に `pnpm -r publish` する(Trusted Publishing か `NPM_TOKEN`)
+13. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+14. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
@@ -157,7 +167,9 @@ packages/
 ├── otel/       # @ts-es/otel      ← framework の observability(フレームワークの配線は postgres)
 └── testing/    # @ts-es/testing   ← framework-test-support
 examples/
-└── sample-app/ # ← sample-app
+├── sample-app/      # ← sample-app(private)
+└── getting-started/ # README の Getting Started(private)
+test/                # リポジトリ全体のテスト(公開するパッケージのマニフェスト)
 ```
 
 - `core` は実行時依存を最小に保つ。インフラ依存(DB、Kafka、OTel)を `core` に入れない
@@ -191,6 +203,6 @@ pnpm build        # 各パッケージを dist/ にビルド
 pnpm test         # Vitest(*.test.ts)と型テスト(*.test-d.ts)
 ```
 
-- テストは `packages/*/test/` に置く。複数パッケージで共有するフィクスチャは `packages/testing/fixtures/` に置く。型テストは `*.test-d.ts` に `expectTypeOf` / `@ts-expect-error` で書く
+- テストは `packages/*/test/` / `examples/*/test/` / `test/` に置く。`test/package-manifests.test.ts` と `examples/getting-started` のテストはビルド済みの `dist` を使うため、`pnpm build` の後に実行する。複数パッケージで共有するフィクスチャは `packages/testing/fixtures/` に置く。型テストは `*.test-d.ts` に `expectTypeOf` / `@ts-expect-error` で書く
 - テストと型チェックでは、パッケージ間の import(`@ts-es/core` など)をビルド前のソースで解決する(`vitest.config.ts` の alias と `tsconfig.json` の paths)。パッケージを追加したら両方に足す
 - CI(`.github/workflows/ci.yml`)は lint → typecheck → build → test を実行する
