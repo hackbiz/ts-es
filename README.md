@@ -89,7 +89,7 @@ const result = either((raise: Raise<InvalidAmount>) =>
     increment(raise, counter, 5),
   ),
 );
-// => { ok: true, value: { aggregate: { id, value: 5, version: 2 }, events: [...] } }
+// => { ok: true, value: { aggregateType: 'Counter', aggregate: { id, value: 5, version: 2 }, events: [...] } }
 
 // 保存済みイベントからの再構築(eventStore は EventStore の実装)
 const serializer = createEventSerializer([CounterCreated, CounterIncremented]);
@@ -97,6 +97,61 @@ const repository = createEventSourcedRepository({ eventStore, serializer, aggreg
 const found = await either((raise) => repository.findById(raise, id));
 // => Result<EventStoreError, Counter | undefined>
 ```
+
+### コマンドバス
+
+コマンドは `type` タグ付きのオブジェクトで、結果の型(`Awe`)を型引数に持ちます。`dispatch` の戻り値の型はコマンドの型から推論されます。
+
+```ts
+import {
+  type AggregateNotFound,
+  type Awe,
+  type Command,
+  type CommandHandler,
+  createCommand,
+  createEventDispatchMiddleware,
+  createIdempotencyMiddleware,
+  type DomainError,
+  ensureNotNull,
+  simpleCommandBusBuilder,
+  withMiddleware,
+} from '@ts-es/core';
+
+type CounterEvent = CounterCreated | CounterIncremented;
+type IncrementCounter = Command<'IncrementCounter', Awe<Counter, CounterEvent>> & {
+  readonly counterId: CounterId;
+  readonly amount: number;
+};
+
+const incrementCounterHandler: CommandHandler<IncrementCounter> = async (raise, command) => {
+  const counter = ensureNotNull(
+    raise,
+    await repository.findById(raise, command.counterId),
+    (): AggregateNotFound => ({
+      type: 'AggregateNotFound',
+      aggregateId: command.counterId,
+      aggregateType: Counter.type,
+    }),
+  );
+  return increment(raise, counter, command.amount);
+};
+
+// ミドルウェアは先頭から順に実行される。EventDispatchMiddleware は返されたイベントを自動でディスパッチする
+const commandBus = withMiddleware(
+  simpleCommandBusBuilder().register('IncrementCounter', incrementCounterHandler).build(),
+  createIdempotencyMiddleware(idempotencyStore),
+  createEventDispatchMiddleware(eventDispatcher),
+);
+
+const command = createCommand<IncrementCounter>({ type: 'IncrementCounter', counterId: id, amount: 5 });
+const dispatched = await either((raise: Raise<DomainError>) => commandBus.dispatch(raise, command));
+// => Result<DomainError, Awe<Counter, CounterEvent>>
+```
+
+- `createCommand` は commandId(UUIDv7)と metadata を補います。冪等性チェックを効かせる場合は、再送時に同じ `commandId` を渡してください
+- 同期イベントハンドラーは `eventHandler<CounterEvent>(({ on, onEvent }) => { onEvent('CounterIncremented', (raise, event) => …) })` で作れます
+
+### その他
 
 - 値オブジェクトは `stringValue('Title', { minLength: 1, maxLength: 100 })` / `value('Money', { validate })` で定義します
 - テストでは `@ts-es/testing` の `createInMemoryEventStore(serializer)` をイベントストアとして使えます
