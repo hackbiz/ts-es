@@ -151,6 +151,35 @@ const dispatched = await either((raise: Raise<DomainError>) => commandBus.dispat
 - `createCommand` は commandId(UUIDv7)と metadata を補います。冪等性チェックを効かせる場合は、再送時に同じ `commandId` を渡してください
 - 同期イベントハンドラーは `eventHandler<CounterEvent>(({ on, onEvent }) => { onEvent('CounterIncremented', (raise, event) => …) })` で作れます
 
+### PostgreSQL
+
+`@ts-es/postgres` はイベントストアとコマンド冪等性ストアの PostgreSQL 実装です。DB クライアントは [node-postgres](https://node-postgres.com/)(`pg`、peer dependency)を使います。
+
+```ts
+import { Pool } from 'pg';
+import {
+  createPostgresCommandIdempotencyStore,
+  createPostgresDatabase,
+  createPostgresEventStore,
+} from '@ts-es/postgres';
+
+const database = createPostgresDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
+const eventStore = createPostgresEventStore(database, serializer);
+const idempotencyStore = createPostgresCommandIdempotencyStore(database);
+
+// 進行中のトランザクションがあれば、ストアの操作はそれに参加する(reuse-or-create)
+await either((raise) =>
+  database.transaction(async (tx) => {
+    await eventStore.append(raise, id, 'Counter', envelopes, expectedVersion);
+    await tx.query('UPDATE counter_view SET value = $2 WHERE id = $1', [id, value]);
+  }),
+);
+```
+
+- トランザクションは `AsyncLocalStorage` で非同期の呼び出し文脈に沿って伝播します。ブロックが例外を投げる(`raise` を含む)とロールバックします。`{ topLevel: true }` で常に新しいトランザクションを、`{ isolationLevel: 'REPEATABLE READ' }` で分離レベルを指定できます
+- 同じ集約への同時 append は 1 件だけが成功し、残りは `OptimisticLockError` になります。globalPosition は DB で直列に採番するため、重複もコミット順の逆転も起きません
+- スキーマは同梱のマイグレーション SQL `@ts-es/postgres/migrations/V1__es_baseline.sql`(Flyway の命名規約)を、マイグレーションツールや `psql` で適用して作ります
+
 ### テスト
 
 `@ts-es/testing` の `aggregateFixture` で、集約のコマンドを Given-When-Then 形式で検証できます。検証の失敗は `node:assert` の `AssertionError` で通知するため、テストランナーを問いません。

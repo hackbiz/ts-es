@@ -1,0 +1,35 @@
+{
+  "name": "@ts-es/postgres",
+  "version": "0.0.0",
+  "description": "PostgreSQL 実装(イベントストア・トランザクション伝播・マイグレーション SQL)",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./migrations/*": "./migrations/*"
+  },
+  "files": [
+    "dist",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@ts-es/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "12.2.2",
+    "@ts-es/testing": "workspace:*",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
+    "testcontainers": "12.2.2"
+  },
+  "peerDependencies": {
+    "pg": "^8.23.1"
+  }
+}
