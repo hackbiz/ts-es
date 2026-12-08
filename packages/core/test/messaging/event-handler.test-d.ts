@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
+import type { CounterEvent, CounterIncremented } from '../../../testing/fixtures/counter.ts';
 import { type EventEnvelope, type EventHandler, eventHandler } from '../../src/index.ts';
-import type { CounterEvent, CounterIncremented } from '../fixtures/counter.ts';
 
 describe('eventHandler', () => {
   it('on / onEvent は type からイベントの型を絞り込む', () => {

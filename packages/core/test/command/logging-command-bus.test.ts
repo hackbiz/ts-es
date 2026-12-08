@@ -1,5 +1,12 @@
 // 移植元: framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/command/LoggingCommandBusTest.kt
 import { describe, expect, it } from 'vitest';
+import { CounterId } from '../../../testing/fixtures/counter.ts';
+import {
+  createCounterCommand,
+  createCounterHandler,
+  incrementCounterCommand,
+  incrementCounterHandler,
+} from '../../../testing/fixtures/counter-commands.ts';
 import {
   createLoggingCommandBus,
   type DomainError,
@@ -7,13 +14,6 @@ import {
   type Raise,
   simpleCommandBusBuilder,
 } from '../../src/index.ts';
-import { CounterId } from '../fixtures/counter.ts';
-import {
-  createCounterCommand,
-  createCounterHandler,
-  incrementCounterCommand,
-  incrementCounterHandler,
-} from '../fixtures/counter-commands.ts';
 
 const recordingLogger = () => {
   const messages: string[] = [];

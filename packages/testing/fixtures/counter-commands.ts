@@ -7,7 +7,7 @@ import {
   type CommandMetadata,
   createCommand,
   ensureNotNull,
-} from '../../src/index.ts';
+} from '@ts-es/core';
 import { type Counter, type CounterEvent, CounterId, createCounter, increment } from './counter.ts';
 
 /** テスト用コマンド: カウンター作成 */

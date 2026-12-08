@@ -1,6 +1,11 @@
 import { createInMemoryEventStore } from '@ts-es/testing';
 import { describe, expectTypeOf, it } from 'vitest';
 import {
+  Counter,
+  type CounterId,
+  counterEventSerializer,
+} from '../../../testing/fixtures/counter.ts';
+import {
   createEventSourcedRepository,
   createTimeTravelRepository,
   defineAggregate,
@@ -8,7 +13,6 @@ import {
   type Raise,
   type TimeTravelRepository,
 } from '../../src/index.ts';
-import { Counter, type CounterId, counterEventSerializer } from '../fixtures/counter.ts';
 
 const eventStore = createInMemoryEventStore(counterEventSerializer);
 const serializer = counterEventSerializer;

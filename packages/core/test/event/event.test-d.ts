@@ -1,18 +1,18 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import {
+  CounterCreated,
+  type CounterEvent,
+  type CounterId,
+  counterEventSerializer,
+} from '../../../testing/fixtures/counter.ts';
+import {
   createEventSerializer,
   type DomainEvent,
   defineEvent,
   type EventOf,
   type EventSerializer,
 } from '../../src/index.ts';
-import {
-  CounterCreated,
-  type CounterEvent,
-  type CounterId,
-  counterEventSerializer,
-} from '../fixtures/counter.ts';
 
 describe('defineEvent / EventOf', () => {
   it('type リテラルとスキーマの出力型からイベント型を推論する', () => {

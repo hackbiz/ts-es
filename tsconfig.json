@@ -8,5 +8,5 @@
       "@ts-es/testing": ["./packages/testing/src/index.ts"]
     }
   },
-  "include": ["packages/*/src", "packages/*/test", "vitest.config.ts"]
+  "include": ["packages/*/src", "packages/*/test", "packages/*/fixtures", "vitest.config.ts"]
 }

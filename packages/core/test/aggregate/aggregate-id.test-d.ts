@@ -1,4 +1,5 @@
 import { describe, expectTypeOf, it } from 'vitest';
+import { CounterId } from '../../../testing/fixtures/counter.ts';
 import {
   type AggregateId,
   defineAggregateId,
@@ -7,7 +8,6 @@ import {
   type Raise,
   type Result,
 } from '../../src/index.ts';
-import { CounterId } from '../fixtures/counter.ts';
 
 const OrderId = defineAggregateId('OrderId');
 type OrderId = AggregateId<'OrderId'>;

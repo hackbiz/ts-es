@@ -1,13 +1,13 @@
 // 移植元: framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/command/SimpleCommandBusTest.kt
 import { describe, expect, it } from 'vitest';
-import { type DomainError, either, type Raise, simpleCommandBusBuilder } from '../../src/index.ts';
-import { type Counter, CounterId } from '../fixtures/counter.ts';
+import { type Counter, CounterId } from '../../../testing/fixtures/counter.ts';
 import {
   createCounterCommand,
   createCounterHandler,
   incrementCounterCommand,
   incrementCounterHandler,
-} from '../fixtures/counter-commands.ts';
+} from '../../../testing/fixtures/counter-commands.ts';
+import { type DomainError, either, type Raise, simpleCommandBusBuilder } from '../../src/index.ts';
 
 describe('dispatch', () => {
   it('登録済みハンドラーへ正常にディスパッチする', async () => {

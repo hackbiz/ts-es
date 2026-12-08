@@ -1,5 +1,5 @@
 // 移植元: framework-test-support/src/main/kotlin/com/oghrk/es/testfixtures/Counter.kt
-import { z } from 'zod';
+
 import {
   type Aggregate,
   type AggregateId,
@@ -9,7 +9,8 @@ import {
   defineAggregateId,
   defineEvent,
   type EventOf,
-} from '../../src/index.ts';
+} from '@ts-es/core';
+import { z } from 'zod';
 
 export const CounterId = defineAggregateId('CounterId');
 export type CounterId = AggregateId<'CounterId'>;

@@ -6,19 +6,19 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  CounterCreated,
+  type CounterEvent,
+  CounterId,
+  CounterIncremented,
+  counterEventSerializer,
+} from '../../../testing/fixtures/counter.ts';
+import {
   createEventSerializer,
   defineEvent,
   type EventMetadata,
   type EventOf,
   jsonPayloadCodec,
 } from '../../src/index.ts';
-import {
-  CounterCreated,
-  type CounterEvent,
-  CounterId,
-  CounterIncremented,
-  counterEventSerializer,
-} from '../fixtures/counter.ts';
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const bytes = (json: string) => new TextEncoder().encode(json);

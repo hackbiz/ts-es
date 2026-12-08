@@ -1,6 +1,13 @@
 // 移植元: framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/messaging/EventHandlerDslTest.kt
 import { describe, expect, it } from 'vitest';
 import {
+  type CounterCreated,
+  type CounterDecremented,
+  type CounterEvent,
+  CounterId,
+  type CounterIncremented,
+} from '../../../testing/fixtures/counter.ts';
+import {
   type DomainError,
   type EventEnvelope,
   type EventHandler,
@@ -10,13 +17,6 @@ import {
   type OptimisticLockError,
   type Raise,
 } from '../../src/index.ts';
-import {
-  type CounterCreated,
-  type CounterDecremented,
-  type CounterEvent,
-  CounterId,
-  type CounterIncremented,
-} from '../fixtures/counter.ts';
 
 const id = CounterId.generate();
 const created: CounterCreated = { type: 'CounterCreated', counterId: id, initialValue: 0 };

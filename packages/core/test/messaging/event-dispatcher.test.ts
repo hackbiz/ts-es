@@ -1,6 +1,7 @@
 // 移植元: framework/src/jvmTest/kotlin/kotlin/com/oghrk/es/messaging/EventDispatcherAweTest.kt
 // Awe.expectedVersion は aggregate.test.ts、EventEnvelope.asCausationMetadata は envelope.test.ts で検証済み
 import { describe, expect, it } from 'vitest';
+import { CounterId, createCounter, increment } from '../../../testing/fixtures/counter.ts';
 import {
   andThen,
   dispatchAwe,
@@ -9,7 +10,6 @@ import {
   either,
   eventMetadata,
 } from '../../src/index.ts';
-import { CounterId, createCounter, increment } from '../fixtures/counter.ts';
 
 type Captured = {
   readonly aggregateId: string;

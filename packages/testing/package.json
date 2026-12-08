@@ -19,5 +19,16 @@
   },
   "dependencies": {
     "@ts-es/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "testcontainers": "^12.2.2"
+  },
+  "peerDependenciesMeta": {
+    "testcontainers": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "testcontainers": "12.2.2"
   }
 }
