@@ -4,12 +4,9 @@ import type { EventStoreError, OptimisticLockError } from '../error/domain-error
 import { either, isRaiseSignal, type Raise } from '../error/raise.ts';
 import { eventEnvelope } from '../event/envelope.ts';
 import type { DomainEvent } from '../event/event.ts';
+import { errorMessage, type Logger } from '../logger.ts';
 import type { AppendResult } from '../store/event-store.ts';
-import {
-  errorMessage,
-  type SnapshotHandler,
-  type SnapshotLogger,
-} from '../store/snapshot/snapshot-handler.ts';
+import type { SnapshotHandler } from '../store/snapshot/snapshot-handler.ts';
 import { type SnapshotRequestStore, snapshotRequest } from '../store/snapshot/snapshot-request.ts';
 import {
   type AggregateSnapshot,
@@ -60,7 +57,7 @@ export type SnapshotAwareRepositoryOptions<
   /** スナップショット取得戦略(既定は {@link neverSnapshotStrategy}) */
   readonly snapshotStrategy?: SnapshotStrategy<Aggregate<S>>;
   /** 握りつぶす失敗のログの出力先(既定は `console`) */
-  readonly logger?: SnapshotLogger;
+  readonly logger?: Logger;
 };
 
 /**

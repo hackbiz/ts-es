@@ -1,7 +1,9 @@
 // 移植元: framework/src/jvmMain/kotlin/com/oghrk/es/store/snapshot/SnapshotWorker.kt
 import { isRaiseSignal } from '../../error/raise.ts';
+import { createBackground, repeatEvery } from '../../internal/background.ts';
+import { errorMessage, type Logger } from '../../logger.ts';
 import type { SnapshotStore } from '../snapshot-store.ts';
-import { errorMessage, type SnapshotHandler, type SnapshotLogger } from './snapshot-handler.ts';
+import type { SnapshotHandler } from './snapshot-handler.ts';
 import type { SnapshotRequestStore } from './snapshot-request.ts';
 
 /** スナップショットワーカーの設定(時間はミリ秒) */
@@ -58,13 +60,15 @@ export interface SnapshotWorker {
  * - 集約が存在しない場合はスナップショットを作らずに処理済みにする
  *
  * @param options.logger 失敗のログの出力先(既定は `console`)
+ * @param options.signal 中断されるとワーカーを止める(移植元で注入する CoroutineScope に当たる)
  */
 export function createSnapshotWorker(options: {
   readonly snapshotRequestStore: SnapshotRequestStore;
   readonly snapshotStore: SnapshotStore;
   readonly handlers: readonly SnapshotHandler[];
   readonly config?: Partial<SnapshotWorkerConfig>;
-  readonly logger?: SnapshotLogger;
+  readonly logger?: Logger;
+  readonly signal?: AbortSignal;
 }): SnapshotWorker {
   const { snapshotRequestStore, snapshotStore, logger = console } = options;
   const config = { ...DEFAULT_CONFIG, ...options.config };
@@ -99,76 +103,42 @@ export function createSnapshotWorker(options: {
     return processed;
   };
 
-  /** バックグラウンドの処理を実行する。呼び出し元がいないため、失敗はログに出して続ける */
-  const runLogged = async (task: () => Promise<unknown>, failure: string) => {
-    try {
-      await task();
-    } catch (error) {
-      logger.error(`${failure}: ${errorMessage(error)}`);
-    }
-  };
+  const logError = (failure: string) => (error: unknown) =>
+    logger.error(`${failure}: ${errorMessage(error)}`);
 
-  const poll = async (signal: AbortSignal) => {
-    while (!signal.aborted) {
-      await runLogged(processOnce, 'Error in snapshot worker polling');
-      await sleep(config.pollingInterval, signal);
-    }
-  };
+  const poll = (signal: AbortSignal) =>
+    repeatEvery(
+      config.pollingInterval,
+      signal,
+      processOnce,
+      logError('Error in snapshot worker polling'),
+      {
+        immediately: true,
+      },
+    );
 
-  const cleanup = async (signal: AbortSignal) => {
-    while (await sleep(config.cleanupInterval, signal)) {
-      await runLogged(
-        () => snapshotRequestStore.deleteProcessed(new Date(Date.now() - config.retentionPeriod)),
-        'Error in snapshot request cleanup',
-      );
-    }
-  };
+  const cleanup = (signal: AbortSignal) =>
+    repeatEvery(
+      config.cleanupInterval,
+      signal,
+      () => snapshotRequestStore.deleteProcessed(new Date(Date.now() - config.retentionPeriod)),
+      logError('Error in snapshot request cleanup'),
+    );
 
-  let running:
-    | { readonly controller: AbortController; readonly loops: Promise<unknown> }
-    | undefined;
+  const background = createBackground(options.signal);
 
   return {
     processOnce,
     start: () => {
-      if (running !== undefined) {
+      if (background.isRunning) {
         logger.warn('SnapshotWorker is already running');
         return;
       }
-      const controller = new AbortController();
-      running = {
-        controller,
-        loops: Promise.all([poll(controller.signal), cleanup(controller.signal)]),
-      };
+      background.start([poll, cleanup]);
     },
-    stop: async () => {
-      if (running === undefined) return;
-      const { controller, loops } = running;
-      running = undefined;
-      controller.abort();
-      await loops;
-    },
+    stop: () => background.stop(),
     get isRunning() {
-      return running !== undefined;
+      return background.isRunning;
     },
   };
-}
-
-/** 指定時間待つ。待ち切れば true、中断されたら(すでに中断済みなら即座に)false を返す */
-function sleep(milliseconds: number, signal: AbortSignal): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve(false);
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve(false);
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(true);
-    }, milliseconds);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
 }
