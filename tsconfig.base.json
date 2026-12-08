@@ -3,7 +3,7 @@
     "target": "es2024",
     "lib": ["es2024"],
     "module": "nodenext",
-    "types": [],
+    "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,

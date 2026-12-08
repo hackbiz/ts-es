@@ -1,7 +1,12 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    // パッケージ間の import をビルド前のソースで解決する(vitest.config.ts の alias と揃える)
+    "paths": {
+      "@ts-es/core": ["./packages/core/src/index.ts"],
+      "@ts-es/testing": ["./packages/testing/src/index.ts"]
+    }
   },
   "include": ["packages/*/src", "packages/*/test", "vitest.config.ts"]
 }
