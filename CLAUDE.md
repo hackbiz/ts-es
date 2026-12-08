@@ -44,8 +44,8 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - スナップショット: `createSnapshotAwareRepository({ eventStore, serializer, aggregate, snapshotStore?, snapshotRequestStore?, snapshotStrategy?, logger? })`。スナップショット以降のイベントは集約定義の `emit` で適用する。`save(raise, awe)` は `expectedVersion(awe)` で保存し、戦略が必要と判定したらリクエストを記録するだけ(生成は `createSnapshotWorker` が非同期に行う)。タイムトラベルはスナップショットを使わない
    - リポジトリはスナップショットシリアライザを受け取らない(シリアライズはスナップショットストアの責務)。スナップショットストアは集約タイプをまたぐため状態を `unknown` で扱い、リポジトリが自分の集約タイプのスナップショットを読むところでだけ型を絞る
    - `SnapshotStrategy` は aggregateType を引数で受け取る(`shouldTakeSnapshot({ aggregateType, aggregate, currentVersion, eventsSinceSnapshot })`)。戦略は `eventCountSnapshotStrategy(config?)` / `alwaysSnapshotStrategy` / `neverSnapshotStrategy`
-   - `createSnapshotWorker` はタイマーでポーリングする。`stop()` は実行中のポーリングの完了を待つ `Promise` を返す。CoroutineScope の注入と `close()` は移植しない。時間の設定はミリ秒
-   - 握りつぶす失敗(スナップショットの読み込み・リクエストの記録・ワーカーの処理)は `{ warn(message), error(message) }` のロガー(既定は `console`)に出す。リクエストのステータスは `'PENDING' | 'PROCESSED' | 'DEAD'`
+   - `createSnapshotWorker` はタイマーでポーリングする。ライフサイクルは P6 のワーカーと同じ(設計判断 9)。時間の設定はミリ秒
+   - 握りつぶす失敗(スナップショットの読み込み・リクエストの記録・ワーカーの処理)は `Logger`(`{ warn(message), error(message) }`、既定は `console`)に出す。リクエストのステータスは `'PENDING' | 'PROCESSED' | 'DEAD'`
 6. **コマンドバスとメッセージング**
    - コマンドは `type` タグ付きのプレーンオブジェクト `Command<T, R>`。結果の型 `R`(`Awe`)は型上だけのプロパティで運び、`CommandBus.dispatch` の戻り値型はコマンドの型から推論される
    - 値は `createCommand<C>({ type, ...fields })` で作る。commandId(UUIDv7)と metadata を省略すると構築時に一度だけ生成する(Kotlin の `SimpleCommand`)
@@ -59,7 +59,7 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - `given(...events).whenCommand((raise, aggregate) => awe)` / `givenNothing().whenCreate((raise) => awe)` の後に `thenEvents` / `thenState` / `thenError` で検証する。`raise` は `Raise<DomainError>`、コマンドは同期関数
    - Kotlin の reified 型引数による判定は `type` 文字列による判定に置き換える(`single('CounterIncremented', …)`、`thenError<CounterTooLarge>('CounterTooLarge', …)`)
    - 検証の失敗は `node:assert` の `AssertionError` で通知し、テストランナーに依存しない。失敗メッセージにはエラー・集約・イベントの内容を含める
-   - インメモリ実装は、実装するインターフェースと同じフェーズで追加する(スナップショット系は P5 で追加済み、Saga / Outbox / Projection 系は P6)
+   - インメモリ実装は、実装するインターフェースと同じフェーズで追加する(スナップショット系は P5、Outbox / Projection / Saga 系は P6 で追加済み)
    - 共有フィクスチャ(Counter とそのコマンド)は公開しない `packages/testing/fixtures/` に置き、各パッケージのテストから相対パスで参照する
    - Docker ガードは `dockerTestsEnabled()`(`CI=true` なら常に true、それ以外は Testcontainers がランタイムを見つけられるか)。`testcontainers` は `@ts-es/testing` の optional な peer dependency
 8. **PostgreSQL(`@ts-es/postgres`)**
@@ -71,10 +71,27 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - DB エラーの判定は `instanceof` ではなく SQLSTATE と制約名で行う(pg が複数インストールされても判定できるように)
    - マイグレーション SQL は `packages/postgres/migrations/` に置き、`@ts-es/postgres/migrations/*` で公開する。SQL が唯一の定義なので、移植元の `MigrationParityTest`(Exposed のテーブル定義との乖離検出)は移植しない
    - 統合テストは Testcontainers(`postgres:19-alpine`)で、テストファイルごとにコンテナを起動して同梱のマイグレーション SQL を適用する(`packages/postgres/test/support/postgres.ts`)
-   - スナップショット系のストア(`createPostgresSnapshotStore(database, serializer)` / `createPostgresSnapshotRequestStore(database)`)は P5 で実装済み。Outbox・Saga・Projection 系のストアと TransactionalEventDispatcher は P6 で、インターフェースと一緒に実装する(#5 のコメント)
+   - スナップショット系のストア(`createPostgresSnapshotStore(database, serializer)` / `createPostgresSnapshotRequestStore(database)`)は P5 で実装済み
+   - P6 で追加: `createPostgresOutboxStore(database)` / `createPostgresProjectionCheckpoint(database)` / `createPostgresSagaStore(database, serializer)` / `createPostgresSagaCommandStore(database)` / `createTransactionalEventDispatcher({ database, eventStore, eventSerializer, outboxStore?, topicResolver?, syncHandlers?, publishMode? })`
+   - Outbox のクレームは `SELECT … FOR UPDATE SKIP LOCKED`(同じ集約に他インスタンスの有効なクレームがあれば集約ごと除外)→ UPDATE の順で、1 トランザクションで行う。`markAsFailed` は retry_count の増加と DEAD への遷移を 1 つの UPDATE の式で行い、存在しない ID は例外
+   - 複数のストアをまたぐ原子性(TransactionalEventDispatcher のイベント保存 + Outbox + 同期ハンドラー、Saga ストアの `updateWithCommands`)は `database.transaction` の reuse で実現する。そのため組み合わせるストアは同じ `database` から作る
+   - TransactionalEventDispatcher の Outbox の eventType はイベントの `type`。OUTBOX / BOTH で `outboxStore` / `topicResolver` が無ければ構築時に例外。公開モード指定のオーバーロードと単一イベント版は移植せず、`withPublishMode(mode)` で代える
+   - プロジェクションのギャップ検出は持たない(移植元と同じ)。イベントストアが globalPosition の採番をコミットまで直列化することで読み飛ばしを防ぎ、`packages/postgres/test/projection-catch-up.test.ts` で検証する
    - スキーマ進化の 3 シナリオ(移植元の integration-tests の `SchemaEvolutionTest`)は `packages/postgres/test/schema-evolution.test.ts` で検証する
-9. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-10. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+9. **非同期処理(Outbox / EventConsumer / Projection / Saga)**
+   - ワーカー(`createOutboxRelay` / `createEventConsumer` / `createProjectionManager` の追跡 / `createSagaManager` のタイムアウト監視 / `createSagaCommandWorker` / `createSnapshotWorker`)は `start()` / `stop(): Promise<void>` / `isRunning` を持ち、ファクトリの `signal?: AbortSignal` を受け取る。`signal` は移植元で注入する CoroutineScope に当たり、中断されるとワーカーが止まる。`stop()` は外部の signal を中断せず、処理中のバッチ(Consumer は処理中のメッセージ)の完了を待つ。`close()` と scope の注入は移植しない
+   - ポーリングとスリープは `src/internal/background.ts`(`createBackground` / `sleep` / `repeatEvery`)にまとめる。タイマーを使うテストは `vi.useFakeTimers()` で決定的に動かす
+   - ストア・`EventPublisher`・`SagaCommandDispatcher`・`AsyncEventHandler`・Projector はインフラ境界なので、失敗を例外で通知する(リトライや ErrorStrategy が例外を受ける)。ストアのメソッドはすべて `Promise` を返す
+   - `Logger`(`{ warn, error }`、既定は `console`)に握りつぶす失敗を出す(P5 の `SnapshotLogger` を改名)。移植元の debug / info ログは移植しない
+   - Outbox: `OutboxEntry`(+ `outboxEntry()`)/ `OutboxStatus`(`'PENDING' | 'PROCESSED' | 'DEAD'`)/ `OutboxStore` / `createOutboxRelay({ outboxStore, eventPublisher, config?, logger?, signal? })`。集約単位の lease クレーム、失敗は指数バックオフでリトライして同じ集約の後続を保留、`maxRetryCount` 超過は DEAD にして後続を解放する
+   - Consumer: `AsyncEventHandler`(`handledEventTypes` は eventType の集合)/ `createEventConsumer({ subscriber, config, eventSerializer?, logger?, signal? })`。`addHandler` / `onMessage` / `onEvent` はトピックに `string | readonly string[]` を取り、開始後の登録は例外
+   - Projection: `defineProjector` / `defineStoredEventProjector` がインターフェースのデフォルトメソッド(`canHandle` / `reset`)を補う。`createProjectionManager({ eventStore, checkpoint, projectors, config?, logger?, signal? })` は eventSerializer を受け取らない(移植元でも未使用)。`MultiEventProjector` は移植しない
+   - Saga: `SagaState`(`timeoutAt?` / `correlationId?` は省略可能)/ `SagaCommand`(`{ type, commandId }`。永続化の commandType は `type`)/ `SagaTransition` は `type` タグ付きの判別共用体で、同名の値が `proceed` / `compensate` / `complete` / `fail` / `ignore` のファクトリを持つ。`defineSaga({ … })` の `onTimeout` の既定は `Fail(TIMEOUT)`
+   - `SagaStore` は Saga タイプをまたぐため状態を `SagaState` で扱う(スナップショットストアと同じ)。バージョンは `SagaStateEnvelope` で運び、状態には含めない
+   - Saga コマンドの配送: `createSagaCommandDelivery({ commandStore, serializer, dispatcher, maxRetryCount?, logger? })` を `createSagaManager` の `config.commandDelivery` に渡すと at-least-once(状態の更新とコマンドの保存を 1 トランザクション → 即時ディスパッチ → `createSagaCommandWorker` が回収)。`createCommandBusSagaCommandDispatcher(commandBus)` は raise された `DomainError` を `cause` に持つ `Error` に変換して投げる。`dispatchAll` は移植しない
+   - インメモリ実装と Saga のフィクスチャ(`packages/testing/fixtures/order-saga.ts`)は `@ts-es/testing` 側。`StandaloneOutboxRelay` は移植しない(`start()` / `stop()` と `signal` で足りる)
+10. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+11. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
@@ -87,7 +104,9 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
 | `SnapshotAwareRepository`(抽象クラス) | `createSnapshotAwareRepository`(`createEmpty` / `parseId` / `deserializeEvent` の override は不要) |
 | `EventUpcasterChain.register` / `registerCurrentVersion` | `createEventUpcasterChain(upcasters, { currentVersions })` |
 | `Duration`(ワーカーの設定) | ミリ秒の `number` |
-| SLF4J | `info(message)` を持つロガー(既定は `console`) |
+| SLF4J | `info(message)` を持つロガー(コマンドバス)/ `Logger`(`warn` / `error`)。既定は `console` |
+| 注入する `CoroutineScope` / `Job`(ワーカー) | ファクトリの `signal?: AbortSignal` + `start()` / `stop(): Promise<void>` |
+| `SagaTransition`(sealed class) | `type` タグ付きの判別共用体 + 同名のファクトリ |
 | `suspend` / `Flow` | `Promise` / `AsyncIterable` + `AbortSignal` |
 | Exposed `suspendTransaction`(reuse-or-create) | `AsyncLocalStorage` によるトランザクション伝播 |
 | `Long` | `number`(DB の BIGINT は number に変換) |

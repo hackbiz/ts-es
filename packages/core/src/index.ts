@@ -31,6 +31,7 @@ export {
   simpleCommandBusBuilder,
   withMiddleware,
 } from './command/command-bus.ts';
+export { createCommandBusSagaCommandDispatcher } from './command/command-bus-saga-command-dispatcher.ts';
 export { createEventDispatchMiddleware } from './command/event-dispatch-middleware.ts';
 export {
   type CommandError,
@@ -72,6 +73,17 @@ export {
   type EventOf,
   type EventSchema,
 } from './event/event.ts';
+export type { Logger } from './logger.ts';
+export type { AsyncEventHandler } from './messaging/async-event-handler.ts';
+export {
+  type ConsumedEventHandler,
+  createEventConsumer,
+  type DlqConfig,
+  type ErrorStrategy,
+  type EventConsumer,
+  type EventConsumerConfig,
+  type MessageHandler,
+} from './messaging/event-consumer.ts';
 export { dispatchAwe, type EventDispatcher } from './messaging/event-dispatcher.ts';
 export {
   type EventHandler,
@@ -84,6 +96,17 @@ export {
   type ReceivedMessage,
   receivedMessage,
 } from './messaging/event-subscriber.ts';
+export {
+  type OutboxEntry,
+  type OutboxStatus,
+  outboxEntry,
+} from './messaging/outbox/outbox-entry.ts';
+export {
+  createOutboxRelay,
+  type OutboxRelay,
+  type OutboxRelayConfig,
+} from './messaging/outbox/outbox-relay.ts';
+export type { OutboxStore } from './messaging/outbox/outbox-store.ts';
 export type { PublishMode } from './messaging/publish-mode.ts';
 export {
   createAggregateTypeTopicResolver,
@@ -91,6 +114,19 @@ export {
   createSingleTopicResolver,
   type TopicResolver,
 } from './messaging/topic-resolver.ts';
+export type { ProjectionCheckpoint } from './projection/projection-checkpoint.ts';
+export {
+  createProjectionManager,
+  type ProjectionManager,
+  type ProjectionManagerConfig,
+  type ProjectionStatus,
+} from './projection/projection-manager.ts';
+export {
+  defineProjector,
+  defineStoredEventProjector,
+  type Projector,
+  type StoredEventProjector,
+} from './projection/projector.ts';
 export {
   createEventSourcedRepository,
   createTimeTravelRepository,
@@ -103,10 +139,41 @@ export {
   type SnapshotAwareRepository,
   type SnapshotAwareRepositoryOptions,
 } from './repository/snapshot-aware-repository.ts';
+export {
+  defineSaga,
+  type Saga,
+  type SagaCommand,
+  type SagaError,
+  type SagaState,
+  type SagaStatus,
+  SagaTransition,
+  sagaError,
+} from './saga/saga.ts';
+export {
+  createSagaCommandDelivery,
+  createSagaCommandWorker,
+  type SagaCommandDelivery,
+  type SagaCommandDispatcher,
+  type SagaCommandWorker,
+  type SagaCommandWorkerConfig,
+} from './saga/saga-command-delivery.ts';
+export {
+  type PendingSagaCommand,
+  type PendingSagaCommandStatus,
+  pendingSagaCommand,
+  type SagaCommandSerializer,
+  type SagaCommandStore,
+} from './saga/saga-command-store.ts';
+export {
+  createSagaManager,
+  type SagaManager,
+  type SagaManagerConfig,
+} from './saga/saga-manager.ts';
+export type { SagaStateEnvelope, SagaStateSerializer, SagaStore } from './saga/saga-store.ts';
 export { createEventSerializer, type EventSerializer } from './store/event-serializer.ts';
 export type { AppendResult, EventStore, StoredEvent } from './store/event-store.ts';
 export { jsonPayloadCodec, type PayloadCodec } from './store/payload-codec.ts';
-export type { SnapshotHandler, SnapshotLogger } from './store/snapshot/snapshot-handler.ts';
+export type { SnapshotHandler } from './store/snapshot/snapshot-handler.ts';
 export {
   type SnapshotRequest,
   type SnapshotRequestStatus,

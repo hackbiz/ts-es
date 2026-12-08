@@ -17,18 +17,3 @@ export interface SnapshotHandler {
    */
   generateSnapshot(aggregateId: string): Promise<AggregateSnapshot<unknown> | undefined>;
 }
-
-/**
- * スナップショット処理で握りつぶす失敗のログの出力先。`console` をそのまま渡せる
- *
- * 失敗してもイベントの保存や復元は続けるため、原因はログでしか分からない。
- */
-export type SnapshotLogger = {
-  warn(message: string): void;
-  error(message: string): void;
-};
-
-/** ログ用に、例外からメッセージを取り出す */
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
