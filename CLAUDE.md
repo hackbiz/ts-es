@@ -17,9 +17,19 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - `ensure(raise, cond, () => error)` / `ensureNotNull(raise, value, () => error)` を提供する
    - ビジネスロジックで例外を throw しない。例外は回復不能な状況のみ
    - raise シグナルは内部的に throw で実装するため、ライブラリ内の `try/catch` は必ずシグナルを再 throw する
+   - `Raise<E>` はブランド付きの関数型で、`either` からしか得られない。`E` について反変(`Raise<AppError>` は `Raise<NotFound>` として渡せる)
+   - `either` はブロックが Promise を返すと `Promise<Result<E, A>>` を返す(同期・非同期で同じ関数)
+   - `Result<E, A>` は `{ ok: true, value } | { ok: false, error }`
+   - 入れ子の `either` では、各 `raise` は自分を発行した `either` にだけ届く
+   - **シグナルの握りつぶし**: raise された後にブロックが正常終了した(ユーザーの `try/catch` がシグナルを握りつぶした)場合、`either` は誤用として `Error` を投げる(`cause` に raise したエラー)。シグナルを握りつぶした後に別の例外を投げた場合はその例外をそのまま伝える。回復したい場合は内側で `either` を使い、`Result` で分岐する
+   - `either` の終了後に `raise` を呼ぶと `Error` を投げる
 2. **集約**: クラス継承ではなく、イミュータブルなオブジェクト + 関数
    - `defineAggregate({ type, initial, evolve })` の形。状態変更は常に新しいオブジェクトを返す
-   - コマンドは `Awe`(`{ aggregate, events }`)を返す。`emit` / `emitIf` / `emitAll` / `andThen` で合成する
+   - `initial` は `{ event: 初期化イベントの type, create: (初期化イベント) => 状態 }`(Kotlin の `AggregateFactory`)。`evolve` は初期化後のイベントを状態に適用する純粋関数
+   - 集約は `Aggregate<S>`(状態 + `version`)。version はフレームワークが管理し、状態に含められない
+   - 定義オブジェクトが `create(初期化イベント)` / `emit(集約, ...イベント)` / `reconstitute(イベント列)` を持つ。`create` と `emit` は `Awe` を返し、1イベントごとに version を1進める
+   - コマンドは `Awe`(`{ aggregate, events }`)を返す。`emit` / `emitIf` / `emitAll` / `andThen` で合成する(`emitIf` / `emitAll` は P1)
+   - 使用例は `packages/core/test/fixtures/counter.ts` と README を参照
 3. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
 4. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
@@ -73,4 +83,16 @@ examples/
 
 ## コマンド
 
-P0 で整備する。整備後にここへ追記する(`pnpm build` / `pnpm test` / `pnpm lint` を想定)。
+Node のバージョンは `.node-version`、pnpm のバージョンは `package.json` の `packageManager` で固定している。
+
+```sh
+pnpm install      # 依存関係のインストール
+pnpm lint         # Biome による lint とフォーマットチェック
+pnpm format       # Biome による自動修正
+pnpm typecheck    # tsc による型チェック(src とテスト)
+pnpm build        # 各パッケージを dist/ にビルド
+pnpm test         # Vitest(*.test.ts)と型テスト(*.test-d.ts)
+```
+
+- テストは `packages/*/test/` に置く。型テストは `*.test-d.ts` に `expectTypeOf` / `@ts-expect-error` で書く
+- CI(`.github/workflows/ci.yml`)は lint → typecheck → build → test を実行する
