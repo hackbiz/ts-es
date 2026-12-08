@@ -12,8 +12,8 @@ import {
 import { createInMemoryProjectionCheckpoint, dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
 import { CounterId, counterEventSerializer } from '../../testing/fixtures/counter.ts';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresEventStore } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 const AGGREGATES = 10;
 const EVENTS_PER_AGGREGATE = 10;

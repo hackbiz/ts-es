@@ -3,8 +3,8 @@
 import { snapshotRequest } from '@ts-es/core';
 import { dockerTestsEnabled } from '@ts-es/testing';
 import { describe, expect, it } from 'vitest';
+import { usePostgres } from '../../testing/fixtures/postgres.ts';
 import { createPostgresDatabase, createPostgresSnapshotRequestStore } from '../src/index.ts';
-import { usePostgres } from './support/postgres.ts';
 
 describe.runIf(await dockerTestsEnabled())('PostgresSnapshotRequestStore', () => {
   const postgres = usePostgres({ truncate: ['snapshot_requests'] });

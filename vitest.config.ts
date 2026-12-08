@@ -9,6 +9,7 @@ export default defineConfig({
     // dist とソースが混在すると raise シグナルのクラスが二重に読み込まれるため、必ずソースに寄せる
     alias: [
       { find: /^@ts-es\/core$/, replacement: source('./packages/core/src/index.ts') },
+      { find: /^@ts-es\/kafka$/, replacement: source('./packages/kafka/src/index.ts') },
       { find: /^@ts-es\/postgres$/, replacement: source('./packages/postgres/src/index.ts') },
       { find: /^@ts-es\/testing$/, replacement: source('./packages/testing/src/index.ts') },
     ],
