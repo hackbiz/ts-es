@@ -151,10 +151,48 @@ const dispatched = await either((raise: Raise<DomainError>) => commandBus.dispat
 - `createCommand` は commandId(UUIDv7)と metadata を補います。冪等性チェックを効かせる場合は、再送時に同じ `commandId` を渡してください
 - 同期イベントハンドラーは `eventHandler<CounterEvent>(({ on, onEvent }) => { onEvent('CounterIncremented', (raise, event) => …) })` で作れます
 
+### テスト
+
+`@ts-es/testing` の `aggregateFixture` で、集約のコマンドを Given-When-Then 形式で検証できます。検証の失敗は `node:assert` の `AssertionError` で通知するため、テストランナーを問いません。
+
+```ts
+import { aggregateFixture } from '@ts-es/testing';
+import { describe, expect, it } from 'vitest';
+
+const { given, givenNothing } = aggregateFixture(Counter.reconstitute);
+
+describe('increment', () => {
+  it('CounterIncremented を発行する', () => {
+    given({ type: 'CounterCreated', counterId: id })
+      .whenCommand((raise, counter) => increment(raise, counter, 5))
+      .thenEvents(({ single }) => {
+        single('CounterIncremented', (event) => expect(event.amount).toBe(5));
+      })
+      .thenState((counter) => expect(counter.value).toBe(5));
+  });
+
+  it('0 以下の値では InvalidAmount で失敗する', () => {
+    given({ type: 'CounterCreated', counterId: id })
+      .whenCommand((raise, counter) => increment(raise, counter, 0))
+      .thenError<InvalidAmount>('InvalidAmount', (error) => expect(error.amount).toBe(0));
+  });
+
+  it('集約を生成する', () => {
+    givenNothing()
+      .whenCreate(() => Counter.create({ type: 'CounterCreated', counterId: id }))
+      .thenState((counter) => expect(counter.version).toBe(1));
+  });
+});
+```
+
+- `thenEvents` のスコープには `single` / `event(index, type)` / `hasSize` / `hasTypes` / `isEmpty` / `events` があります。イベントとエラーは `type` で判定します
+- コマンドが期待と異なる結果になった場合、エラー・集約・イベントの内容を失敗メッセージに表示します
+- インメモリ実装: `createInMemoryEventStore(serializer)` / `createInMemoryCommandIdempotencyStore()` / `createInMemoryEventSubscriber()`(`send` でメッセージを注入)/ `createRecordingEventPublisher()`(`published` に記録)
+- Testcontainers を使う統合テストは `describe.runIf(await dockerTestsEnabled())(…)` で、Docker の無いローカル環境ではスキップできます(`CI=true` では常に実行)。`testcontainers` は optional な peer dependency です
+
 ### その他
 
 - 値オブジェクトは `stringValue('Title', { minLength: 1, maxLength: 100 })` / `value('Money', { validate })` で定義します
-- テストでは `@ts-es/testing` の `createInMemoryEventStore(serializer)` をイベントストアとして使えます
 - `raise` はシグナルを throw して処理を中断します。`either` のブロック内で `try/catch` を使う場合、自分が扱わない例外は再 throw してください。シグナルを握りつぶしてブロックが正常終了すると、`either` は誤用として例外を投げます
 
 ## 開発

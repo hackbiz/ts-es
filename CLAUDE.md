@@ -30,7 +30,7 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - 定義オブジェクトが `create(初期化イベント)` / `emit(集約, ...イベント)` / `reconstitute(イベント列)` を持つ。`create` と `emit` は `Awe` を返し、1イベントごとに version を1進める
    - コマンドは `Awe`(`{ aggregateType, aggregate, events }`)を返す。`emit` / `emitIf` / `emitAll` は集約を受け取って `Awe` を返し、`andThen` で連鎖する。保存時の楽観ロックには `expectedVersion(awe)` を使う
    - `Awe.aggregateType` は定義の `type` で、イベントの保存と配信(`dispatchAwe` / イベント自動ディスパッチ)に使う。集約の状態には含めない(#3 で変更)
-   - 使用例は `packages/core/test/fixtures/counter.ts` と README を参照
+   - 使用例は `packages/testing/fixtures/counter.ts` と README を参照
 3. **イベントとシリアライズ**
    - イベントは `defineEvent({ type, aliases?, schema, defaults? })` で定義し、型は `EventOf<typeof X>` で得る。`schema` は Standard Schema 準拠で、ペイロード(`type` を除くフィールド)の検証と変換を担う
    - イベントの `type` は判別子であり永続化識別子(eventType)でもある。旧識別子は `aliases` に残す
@@ -45,9 +45,17 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - コマンドハンドラ・ミドルウェア・`EventDispatcher`・イベントハンドラは `raise: Raise<DomainError>` を第1引数に取り、同期・非同期のどちらで結果を返してもよい
    - ミドルウェアは `withMiddleware(bus, ...middlewares)` で先頭から順に適用する。ロギングは core に依存を足さず、`info(message)` を持つロガー(既定は `console`)を受け取る
    - イベントハンドラの DSL は `eventHandler<E>(({ on, onEvent }) => …)`。イベントの `type` でルーティングする
-   - `InMemoryCommandIdempotencyStore` は `@ts-es/testing` に置く。使用例は `packages/core/test/fixtures/counter-commands.ts` と README を参照
-7. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-8. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+   - `InMemoryCommandIdempotencyStore` は `@ts-es/testing` に置く。使用例は `packages/testing/fixtures/counter-commands.ts` と README を参照
+7. **テスト支援(`@ts-es/testing`)**
+   - Given-When-Then フィクスチャは `aggregateFixture(Counter.reconstitute)` が返す `{ given, givenNothing }`(分割代入できる)。Kotest の Spec 基底クラス(`EventSourcingSpec`)は移植しない
+   - `given(...events).whenCommand((raise, aggregate) => awe)` / `givenNothing().whenCreate((raise) => awe)` の後に `thenEvents` / `thenState` / `thenError` で検証する。`raise` は `Raise<DomainError>`、コマンドは同期関数
+   - Kotlin の reified 型引数による判定は `type` 文字列による判定に置き換える(`single('CounterIncremented', …)`、`thenError<CounterTooLarge>('CounterTooLarge', …)`)
+   - 検証の失敗は `node:assert` の `AssertionError` で通知し、テストランナーに依存しない。失敗メッセージにはエラー・集約・イベントの内容を含める
+   - インメモリ実装は、実装するインターフェースと同じフェーズで追加する(スナップショット系は P5、Saga / Outbox / Projection 系は P6)
+   - 共有フィクスチャ(Counter とそのコマンド)は公開しない `packages/testing/fixtures/` に置き、各パッケージのテストから相対パスで参照する
+   - Docker ガードは `dockerTestsEnabled()`(`CI=true` なら常に true、それ以外は Testcontainers がランタイムを見つけられるか)。`testcontainers` は `@ts-es/testing` の optional な peer dependency
+8. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+9. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
@@ -65,6 +73,8 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
 | `Uuid.generateV7()` | UUIDv7 |
 | Micrometer + OpenTelemetry | `@opentelemetry/api` に一本化 |
 | Kotest `DescribeSpec` | Vitest `describe` / `it` |
+| Kotest のマッチャー(テスト支援内) | `node:assert` |
+| `@EnabledIf(DockerRequired::class)` | `describe.runIf(await dockerTestsEnabled())` |
 
 ## パッケージ構成
 
@@ -112,6 +122,6 @@ pnpm build        # 各パッケージを dist/ にビルド
 pnpm test         # Vitest(*.test.ts)と型テスト(*.test-d.ts)
 ```
 
-- テストは `packages/*/test/` に置く。型テストは `*.test-d.ts` に `expectTypeOf` / `@ts-expect-error` で書く
+- テストは `packages/*/test/` に置く。複数パッケージで共有するフィクスチャは `packages/testing/fixtures/` に置く。型テストは `*.test-d.ts` に `expectTypeOf` / `@ts-expect-error` で書く
 - テストと型チェックでは、パッケージ間の import(`@ts-es/core` など)をビルド前のソースで解決する(`vitest.config.ts` の alias と `tsconfig.json` の paths)。パッケージを追加したら両方に足す
 - CI(`.github/workflows/ci.yml`)は lint → typecheck → build → test を実行する
