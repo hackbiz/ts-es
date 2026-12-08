@@ -98,9 +98,53 @@ export {
   type RepositoryOptions,
   type TimeTravelRepository,
 } from './repository/repository.ts';
+export {
+  createSnapshotAwareRepository,
+  type SnapshotAwareRepository,
+  type SnapshotAwareRepositoryOptions,
+} from './repository/snapshot-aware-repository.ts';
 export { createEventSerializer, type EventSerializer } from './store/event-serializer.ts';
 export type { AppendResult, EventStore, StoredEvent } from './store/event-store.ts';
 export { jsonPayloadCodec, type PayloadCodec } from './store/payload-codec.ts';
+export type { SnapshotHandler, SnapshotLogger } from './store/snapshot/snapshot-handler.ts';
+export {
+  type SnapshotRequest,
+  type SnapshotRequestStatus,
+  type SnapshotRequestStore,
+  snapshotRequest,
+} from './store/snapshot/snapshot-request.ts';
+export {
+  createSnapshotWorker,
+  type SnapshotWorker,
+  type SnapshotWorkerConfig,
+} from './store/snapshot/snapshot-worker.ts';
+export {
+  type AggregateSnapshot,
+  aggregateSnapshot,
+  type SnapshotSerializer,
+  type SnapshotStore,
+} from './store/snapshot-store.ts';
+export {
+  alwaysSnapshotStrategy,
+  eventCountSnapshotStrategy,
+  neverSnapshotStrategy,
+  type SnapshotConfig,
+  type SnapshotStrategy,
+} from './store/snapshot-strategy.ts';
+export {
+  type EventUpcaster,
+  type JsonObject,
+  type JsonValue,
+  jsonObjectUpcaster,
+} from './store/versioning/event-upcaster.ts';
+export {
+  createEventUpcasterChain,
+  type EventUpcasterChain,
+} from './store/versioning/event-upcaster-chain.ts';
+export {
+  createVersionedEventSerializer,
+  type VersionedEventSerializer,
+} from './store/versioning/versioned-event-serializer.ts';
 export {
   type InvalidValue,
   type PlainValueFactory,

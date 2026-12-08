@@ -11,4 +11,6 @@ export { dockerTestsEnabled } from './docker.ts';
 export { createInMemoryCommandIdempotencyStore } from './in-memory-command-idempotency-store.ts';
 export { createInMemoryEventStore } from './in-memory-event-store.ts';
 export { createInMemoryEventSubscriber } from './in-memory-event-subscriber.ts';
+export { createInMemorySnapshotRequestStore } from './in-memory-snapshot-request-store.ts';
+export { createInMemorySnapshotStore } from './in-memory-snapshot-store.ts';
 export { createRecordingEventPublisher } from './recording-event-publisher.ts';

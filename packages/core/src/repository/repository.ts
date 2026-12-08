@@ -87,17 +87,16 @@ export function createTimeTravelRepository<
   };
 }
 
-function loader<S extends { readonly id: string }, I extends DomainEvent, E extends DomainEvent>({
-  serializer,
-  aggregate,
-}: RepositoryOptions<S, I, E>) {
-  /**
-   * 保存済みイベントをデシリアライズして集約を復元する
-   *
-   * 1件でもデシリアライズに失敗したら DeserializationError を raise する。失敗を黙ってスキップすると
-   * 不完全な履歴から誤った集約状態が復元され、version のずれによる恒久的な楽観ロック失敗にもつながる。
-   */
-  const deserialize = (raise: Raise<EventStoreError>, stored: StoredEvent) => {
+/**
+ * 保存済みイベントを集約のイベントにデシリアライズする関数を作る(公開しない)
+ *
+ * 失敗したら DeserializationError を raise する。失敗を黙ってスキップすると不完全な履歴から
+ * 誤った集約状態が復元され、version のずれによる恒久的な楽観ロック失敗にもつながる。
+ */
+export function eventDeserializer<I extends DomainEvent, E extends DomainEvent>(
+  serializer: EventSerializer,
+) {
+  return (raise: Raise<EventStoreError>, stored: StoredEvent): I | E => {
     try {
       // 集約のイベントストリームにはその集約のイベント(I | E)だけが保存されている
       return serializer.deserialize(stored.payload, stored.eventType, stored.schemaVersion) as
@@ -115,6 +114,14 @@ function loader<S extends { readonly id: string }, I extends DomainEvent, E exte
       });
     }
   };
+}
+
+function loader<S extends { readonly id: string }, I extends DomainEvent, E extends DomainEvent>({
+  serializer,
+  aggregate,
+}: RepositoryOptions<S, I, E>) {
+  /** 保存済みイベントをデシリアライズして集約を復元する。1件でも失敗したら DeserializationError を raise する */
+  const deserialize = eventDeserializer<I, E>(serializer);
 
   return async (
     raise: Raise<EventStoreError>,

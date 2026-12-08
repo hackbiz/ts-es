@@ -1,5 +1,6 @@
 // 移植元: framework-test-support/src/main/kotlin/com/oghrk/es/testfixtures/InMemoryEventStore.kt
-// (アップキャスターとの連携は P5 で追加する)
+// (移植元の upcasterChain 引数は移植しない。createVersionedEventSerializer で包んだシリアライザを
+// 渡せば、同じ schemaVersion が記録される)
 import type { EventSerializer, EventStore, StoredEvent } from '@ts-es/core';
 
 /** インメモリの EventStore(テスト用) */
