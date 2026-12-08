@@ -151,9 +151,82 @@ const dispatched = await either((raise: Raise<DomainError>) => commandBus.dispat
 - `createCommand` は commandId(UUIDv7)と metadata を補います。冪等性チェックを効かせる場合は、再送時に同じ `commandId` を渡してください
 - 同期イベントハンドラーは `eventHandler<CounterEvent>(({ on, onEvent }) => { onEvent('CounterIncremented', (raise, event) => …) })` で作れます
 
+### イベントバージョニング
+
+保存済みイベントを壊さずにスキーマを進化させる方法は 3 つあります。
+
+| 変更 | 対応 |
+|---|---|
+| イベントのリネーム | `type` を新しい識別子にし、旧識別子を `aliases` に残す(最初から安定識別子を `type` にしておけば不要) |
+| 省略可能なフィールドの追加 | スキーマで省略可能にする(`memo: z.string().optional()`) |
+| 必須フィールドの追加 | `defaults` で既定値を与える。保存データから値を導く場合はアップキャスターを使う |
+
+アップキャスターは保存済みのペイロード(JSON)を新しいバージョンへ変換します。シリアライザを `createVersionedEventSerializer` で包むと、新しいイベントは最新の schemaVersion で保存され、古いイベントは読み出し時に一度だけアップキャストされます。
+
+```ts
+import {
+  createEventSerializer,
+  createEventUpcasterChain,
+  createVersionedEventSerializer,
+  jsonObjectUpcaster,
+} from '@ts-es/core';
+
+const chain = createEventUpcasterChain([
+  // v1 の { counterId, value } を v2 の { counterId, amount } に変換する。
+  // アップキャスターは現在の type で登録する(aliases で保存されたイベントにも適用される)
+  jsonObjectUpcaster({
+    eventType: 'CounterIncremented',
+    fromVersion: 1,
+    toVersion: 2,
+    upcast: ({ value, ...rest }) => ({ ...rest, amount: value ?? 1 }),
+  }),
+]);
+const serializer = createVersionedEventSerializer(
+  createEventSerializer([CounterCreated, CounterIncremented]),
+  chain,
+);
+```
+
+- 文字列で変換する `EventUpcaster`(`{ eventType, fromVersion, toVersion, upcast(oldPayload) }`)も書けます。v1 → v2 → v3 のように連鎖でき、途中のバージョンが欠けていれば読み出し時に例外になります
+- 最新バージョンを明示する場合は `createEventUpcasterChain(upcasters, { currentVersions: { CounterCreated: 3 } })` とします
+
+### スナップショット
+
+`createSnapshotAwareRepository` は、スナップショット以降のイベントだけを適用して集約を復元します。スナップショットは保存時に戦略が必要と判定するとリクエストとして記録され、`createSnapshotWorker` が非同期に生成します。
+
+```ts
+import {
+  createSnapshotAwareRepository,
+  createSnapshotWorker,
+  eventCountSnapshotStrategy,
+} from '@ts-es/core';
+
+const counterRepository = createSnapshotAwareRepository({
+  eventStore,
+  serializer,
+  aggregate: Counter,
+  snapshotStore,
+  snapshotRequestStore,
+  snapshotStrategy: eventCountSnapshotStrategy({ eventCountThreshold: 100 }),
+});
+
+// コマンドの結果(Awe)を保存する。期待バージョンは expectedVersion(awe)
+await either((raise) => counterRepository.save(raise, awe));
+
+const worker = createSnapshotWorker({ snapshotRequestStore, snapshotStore, handlers: [counterRepository] });
+worker.start();
+// 終了時(実行中のポーリングの完了を待つ)
+await worker.stop();
+```
+
+- 戦略は `eventCountSnapshotStrategy({ eventCountThreshold, aggregateTypeOverrides, enabled })` / `alwaysSnapshotStrategy` / `neverSnapshotStrategy`(既定)。独自の戦略は `SnapshotStrategy` を実装します
+- スナップショットを読めない場合は警告を出して全イベントから復元します。リクエストの記録に失敗してもイベントの保存は成功します。ログの出力先は `logger`(`warn` / `error` を持つオブジェクト。既定は `console`)で指定します
+- タイムトラベル(`findByIdAt` / `findByIdAtVersion`)はスナップショットを使いません
+- ワーカーは生成に失敗したリクエストを `maxRetryCount` 回までリトライし、超えたら DEAD にします。設定(`config`)の時間はミリ秒です
+
 ### PostgreSQL
 
-`@ts-es/postgres` はイベントストアとコマンド冪等性ストアの PostgreSQL 実装です。DB クライアントは [node-postgres](https://node-postgres.com/)(`pg`、peer dependency)を使います。
+`@ts-es/postgres` はイベントストア・コマンド冪等性ストア・スナップショットストアの PostgreSQL 実装です。DB クライアントは [node-postgres](https://node-postgres.com/)(`pg`、peer dependency)を使います。
 
 ```ts
 import { Pool } from 'pg';
@@ -161,11 +234,16 @@ import {
   createPostgresCommandIdempotencyStore,
   createPostgresDatabase,
   createPostgresEventStore,
+  createPostgresSnapshotRequestStore,
+  createPostgresSnapshotStore,
 } from '@ts-es/postgres';
 
 const database = createPostgresDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
 const eventStore = createPostgresEventStore(database, serializer);
 const idempotencyStore = createPostgresCommandIdempotencyStore(database);
+// 集約の状態は SnapshotSerializer(serialize / deserialize)でバイト列にして保存する
+const snapshotStore = createPostgresSnapshotStore(database, snapshotSerializer);
+const snapshotRequestStore = createPostgresSnapshotRequestStore(database);
 
 // 進行中のトランザクションがあれば、ストアの操作はそれに参加する(reuse-or-create)
 await either((raise) =>
@@ -216,7 +294,7 @@ describe('increment', () => {
 
 - `thenEvents` のスコープには `single` / `event(index, type)` / `hasSize` / `hasTypes` / `isEmpty` / `events` があります。イベントとエラーは `type` で判定します
 - コマンドが期待と異なる結果になった場合、エラー・集約・イベントの内容を失敗メッセージに表示します
-- インメモリ実装: `createInMemoryEventStore(serializer)` / `createInMemoryCommandIdempotencyStore()` / `createInMemoryEventSubscriber()`(`send` でメッセージを注入)/ `createRecordingEventPublisher()`(`published` に記録)
+- インメモリ実装: `createInMemoryEventStore(serializer)` / `createInMemoryCommandIdempotencyStore()` / `createInMemorySnapshotStore()` / `createInMemorySnapshotRequestStore()` / `createInMemoryEventSubscriber()`(`send` でメッセージを注入)/ `createRecordingEventPublisher()`(`published` に記録)
 - Testcontainers を使う統合テストは `describe.runIf(await dockerTestsEnabled())(…)` で、Docker の無いローカル環境ではスキップできます(`CI=true` では常に実行)。`testcontainers` は optional な peer dependency です
 
 ### その他
