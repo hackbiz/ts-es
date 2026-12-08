@@ -1,10 +1,29 @@
 {
   "name": "@ts-es/postgres",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "PostgreSQL 実装(イベントストア・トランザクション伝播・マイグレーション SQL)",
+  "keywords": [
+    "event-sourcing",
+    "ddd",
+    "cqrs",
+    "postgresql",
+    "outbox"
+  ],
+  "homepage": "https://github.com/hackbiz/ts-es/tree/main/packages/postgres#readme",
+  "bugs": {
+    "url": "https://github.com/hackbiz/ts-es/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hackbiz/ts-es.git",
+    "directory": "packages/postgres"
+  },
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -14,13 +33,21 @@
   },
   "files": [
     "dist",
+    "src",
     "migrations"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@ts-es/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "12.2.2",
@@ -28,8 +55,5 @@
     "@types/pg": "8.23.1",
     "pg": "8.23.1",
     "testcontainers": "12.2.2"
-  },
-  "peerDependencies": {
-    "pg": "^8.23.1"
   }
 }

@@ -1,0 +1,59 @@
+name: release
+
+# v* タグの push で packages/* を npm に公開する(手順は docs/release-guide.md)
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  # npm の provenance(と Trusted Publishing)に OIDC のトークンを使う
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Verify tag matches package versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          for manifest in packages/*/package.json; do
+            version="v$(node -p "require('./$manifest').version")"
+            if [ "$version" != "$TAG" ]; then
+              echo "::error file=$manifest::version $version does not match tag $TAG"
+              exit 1
+            fi
+          done
+
+      - name: Lint
+        run: pnpm exec biome ci
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Test
+        run: pnpm test
+
+      - name: Publish
+        run: pnpm -r publish --no-git-checks
+        env:
+          # Trusted Publishing を設定していない場合に使う公開用トークン
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
