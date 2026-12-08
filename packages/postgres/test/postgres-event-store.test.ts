@@ -1,6 +1,6 @@
 // 移植元:
 // - framework-jdbc/src/test/kotlin/com/oghrk/es/store/impl/jdbc/ExposedEventStoreTest.kt
-//   (TransactionalEventDispatcher の原子性は P6 で移植する)
+//   (TransactionalEventDispatcher の原子性は transactional-event-dispatcher.test.ts で検証する)
 // - framework-jdbc/src/test/kotlin/com/oghrk/es/store/impl/jdbc/ExposedEventStorePostgresTest.kt
 // 検索系は @ts-es/testing の InMemoryEventStore と同じ EventStore の契約として検証する
 import { randomUUID } from 'node:crypto';
