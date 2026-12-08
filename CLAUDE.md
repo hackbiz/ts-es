@@ -36,8 +36,16 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - イベントの `type` は判別子であり永続化識別子(eventType)でもある。旧識別子は `aliases` に残す
    - `createEventSerializer([...定義])` がシリアライザを作る。ペイロードは `type` を除いた JSON(Kotlin 版と同じ形)。識別子の重複は構築時に例外
    - シリアライザとイベントストアのインフラ境界は例外で失敗を通知し、リポジトリが `DeserializationError` に変換する
+   - アップキャスターは `EventUpcaster`(`{ eventType, fromVersion, toVersion, upcast(oldPayload: string): string }`、移植元と同じ文字列ベース)と `jsonObjectUpcaster({ …, upcast: (tree) => tree })`。チェインは `createEventUpcasterChain(upcasters, { currentVersions? })` で作るイミュータブルなオブジェクトで、不正な登録(`fromVersion >= toVersion`、重複)は構築時に例外
+   - `createVersionedEventSerializer(delegate, chain, { codec? })` が `EventSerializer` を包む。保存済み eventType を `canonicalEventType` で解決してからチェインを照会し、schemaVersion が最新でない場合だけアップキャストする。`currentSchemaVersion` はチェインから導出する
+   - スキーマ進化: リネームは `type` + `aliases`、省略可能なフィールドの追加はスキーマで省略可能にする、必須フィールドの追加は `defaults` かアップキャスター
 4. **値オブジェクトと集約ID**: `stringValue(name, options)` / `value(name, { validate })` / `defineAggregateId(name)` がブランド型のファクトリを返す。Kotlin 版のスコープ(`ValueReconstructionScope` など)は移植しない
 5. **リポジトリ・ストア**: `createEventSourcedRepository` / `createTimeTravelRepository` などのファクトリ関数がオブジェクトを返す。集約の状態は `id` を持つ。`InMemoryEventStore` は `@ts-es/testing` に置く
+   - スナップショット: `createSnapshotAwareRepository({ eventStore, serializer, aggregate, snapshotStore?, snapshotRequestStore?, snapshotStrategy?, logger? })`。スナップショット以降のイベントは集約定義の `emit` で適用する。`save(raise, awe)` は `expectedVersion(awe)` で保存し、戦略が必要と判定したらリクエストを記録するだけ(生成は `createSnapshotWorker` が非同期に行う)。タイムトラベルはスナップショットを使わない
+   - リポジトリはスナップショットシリアライザを受け取らない(シリアライズはスナップショットストアの責務)。スナップショットストアは集約タイプをまたぐため状態を `unknown` で扱い、リポジトリが自分の集約タイプのスナップショットを読むところでだけ型を絞る
+   - `SnapshotStrategy` は aggregateType を引数で受け取る(`shouldTakeSnapshot({ aggregateType, aggregate, currentVersion, eventsSinceSnapshot })`)。戦略は `eventCountSnapshotStrategy(config?)` / `alwaysSnapshotStrategy` / `neverSnapshotStrategy`
+   - `createSnapshotWorker` はタイマーでポーリングする。`stop()` は実行中のポーリングの完了を待つ `Promise` を返す。CoroutineScope の注入と `close()` は移植しない。時間の設定はミリ秒
+   - 握りつぶす失敗(スナップショットの読み込み・リクエストの記録・ワーカーの処理)は `{ warn(message), error(message) }` のロガー(既定は `console`)に出す。リクエストのステータスは `'PENDING' | 'PROCESSED' | 'DEAD'`
 6. **コマンドバスとメッセージング**
    - コマンドは `type` タグ付きのプレーンオブジェクト `Command<T, R>`。結果の型 `R`(`Awe`)は型上だけのプロパティで運び、`CommandBus.dispatch` の戻り値型はコマンドの型から推論される
    - 値は `createCommand<C>({ type, ...fields })` で作る。commandId(UUIDv7)と metadata を省略すると構築時に一度だけ生成する(Kotlin の `SimpleCommand`)
@@ -51,7 +59,7 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - `given(...events).whenCommand((raise, aggregate) => awe)` / `givenNothing().whenCreate((raise) => awe)` の後に `thenEvents` / `thenState` / `thenError` で検証する。`raise` は `Raise<DomainError>`、コマンドは同期関数
    - Kotlin の reified 型引数による判定は `type` 文字列による判定に置き換える(`single('CounterIncremented', …)`、`thenError<CounterTooLarge>('CounterTooLarge', …)`)
    - 検証の失敗は `node:assert` の `AssertionError` で通知し、テストランナーに依存しない。失敗メッセージにはエラー・集約・イベントの内容を含める
-   - インメモリ実装は、実装するインターフェースと同じフェーズで追加する(スナップショット系は P5、Saga / Outbox / Projection 系は P6)
+   - インメモリ実装は、実装するインターフェースと同じフェーズで追加する(スナップショット系は P5 で追加済み、Saga / Outbox / Projection 系は P6)
    - 共有フィクスチャ(Counter とそのコマンド)は公開しない `packages/testing/fixtures/` に置き、各パッケージのテストから相対パスで参照する
    - Docker ガードは `dockerTestsEnabled()`(`CI=true` なら常に true、それ以外は Testcontainers がランタイムを見つけられるか)。`testcontainers` は `@ts-es/testing` の optional な peer dependency
 8. **PostgreSQL(`@ts-es/postgres`)**
@@ -63,7 +71,8 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - DB エラーの判定は `instanceof` ではなく SQLSTATE と制約名で行う(pg が複数インストールされても判定できるように)
    - マイグレーション SQL は `packages/postgres/migrations/` に置き、`@ts-es/postgres/migrations/*` で公開する。SQL が唯一の定義なので、移植元の `MigrationParityTest`(Exposed のテーブル定義との乖離検出)は移植しない
    - 統合テストは Testcontainers(`postgres:19-alpine`)で、テストファイルごとにコンテナを起動して同梱のマイグレーション SQL を適用する(`packages/postgres/test/support/postgres.ts`)
-   - スナップショット系のストアは P5、Outbox・Saga・Projection 系のストアと TransactionalEventDispatcher は P6 で、インターフェースと一緒に実装する(#5 のコメント)
+   - スナップショット系のストア(`createPostgresSnapshotStore(database, serializer)` / `createPostgresSnapshotRequestStore(database)`)は P5 で実装済み。Outbox・Saga・Projection 系のストアと TransactionalEventDispatcher は P6 で、インターフェースと一緒に実装する(#5 のコメント)
+   - スキーマ進化の 3 シナリオ(移植元の integration-tests の `SchemaEvolutionTest`)は `packages/postgres/test/schema-evolution.test.ts` で検証する
 9. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
 10. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
@@ -75,6 +84,9 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
 | `@StringValue` / `@Value`(KSP) | branded type + ファクトリ(`create(raise, value)` / `unsafeFrom(value)`) |
 | sealed interface のイベント・エラー | `type` タグ付きの判別共用体(readonly なプレーンオブジェクト) |
 | KClass によるルーティング(コマンドバス、イベントハンドラ DSL) | `type` 文字列によるルーティング |
+| `SnapshotAwareRepository`(抽象クラス) | `createSnapshotAwareRepository`(`createEmpty` / `parseId` / `deserializeEvent` の override は不要) |
+| `EventUpcasterChain.register` / `registerCurrentVersion` | `createEventUpcasterChain(upcasters, { currentVersions })` |
+| `Duration`(ワーカーの設定) | ミリ秒の `number` |
 | SLF4J | `info(message)` を持つロガー(既定は `console`) |
 | `suspend` / `Flow` | `Promise` / `AsyncIterable` + `AbortSignal` |
 | Exposed `suspendTransaction`(reuse-or-create) | `AsyncLocalStorage` によるトランザクション伝播 |

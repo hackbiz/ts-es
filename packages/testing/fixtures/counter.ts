@@ -9,6 +9,8 @@ import {
   defineAggregateId,
   defineEvent,
   type EventOf,
+  jsonPayloadCodec,
+  type SnapshotSerializer,
 } from '@ts-es/core';
 import { z } from 'zod';
 
@@ -43,6 +45,18 @@ export const counterEventSerializer = createEventSerializer([
   CounterIncremented,
   CounterDecremented,
 ]);
+
+const counterSnapshotState = z.object({ id: counterId, value: z.number(), version: z.number() });
+
+/**
+ * Counter の集約を JSON で扱うスナップショットシリアライザ(移植元の TestSnapshotSerializer に相当)
+ *
+ * 移植元と同じく、集約タイプに関係なく Counter として扱う(異なる集約タイプの管理のテスト用)。
+ */
+export const counterSnapshotSerializer: SnapshotSerializer = {
+  serialize: (state) => jsonPayloadCodec.encode(state),
+  deserialize: (payload) => counterSnapshotState.parse(jsonPayloadCodec.decode(payload)),
+};
 
 type CounterState = {
   readonly id: CounterId;
