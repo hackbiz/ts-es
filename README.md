@@ -224,9 +224,162 @@ await worker.stop();
 - タイムトラベル(`findByIdAt` / `findByIdAtVersion`)はスナップショットを使いません
 - ワーカーは生成に失敗したリクエストを `maxRetryCount` 回までリトライし、超えたら DEAD にします。設定(`config`)の時間はミリ秒です
 
+### Outbox Relay
+
+`createTransactionalEventDispatcher`(`@ts-es/postgres`)は、イベントの保存と Outbox への書き込みを 1 つのトランザクションで行います。`createOutboxRelay` が Outbox をポーリングして `EventPublisher`(Kafka など)へ配信します。
+
+```ts
+import { createAggregateTypeTopicResolver, createOutboxRelay } from '@ts-es/core';
+import { createPostgresOutboxStore, createTransactionalEventDispatcher } from '@ts-es/postgres';
+
+const outboxStore = createPostgresOutboxStore(database);
+const eventDispatcher = createTransactionalEventDispatcher({
+  database,
+  eventStore,
+  eventSerializer: serializer,
+  outboxStore,
+  topicResolver: createAggregateTypeTopicResolver(), // Counter → events.counter
+  syncHandlers: [counterViewUpdater], // SYNC / BOTH で同じトランザクションの中で呼ぶ
+  publishMode: 'BOTH', // 'SYNC'(既定)/ 'OUTBOX' / 'BOTH'
+});
+
+const relay = createOutboxRelay({ outboxStore, eventPublisher, config: { pollingInterval: 100 } });
+relay.start();
+// 終了時(処理中のバッチの完了を待つ)
+await relay.stop();
+```
+
+- 同期ハンドラーが raise すると、イベントの保存と Outbox への書き込みごとロールバックします。`eventStore` / `outboxStore` は同じ `database` から作ってください
+- Relay は lease 方式でエントリをクレームします(PostgreSQL では `FOR UPDATE SKIP LOCKED`)。同じ集約のエントリは 1 つのインスタンスだけが処理し、seq 順に配信します
+- 配信に失敗したエントリは指数バックオフ(`retryBackoff` から `retryBackoffMax` まで)でリトライし、その間は同じ集約の後続を配信しません(順序の保証)。`maxRetryCount` を超えたエントリは DEAD にして隔離し、同じ集約の後続を解放します(順序が保証されなくなるため警告を出します)。他の集約の配信は止めません
+- 処理済みのエントリは `retentionPeriod` を過ぎたら `cleanupInterval` ごとに削除します。設定の時間はミリ秒です
+
+### EventConsumer
+
+`createEventConsumer` は `EventSubscriber`(Kafka など)の上で、トピックごとのハンドラーを呼びます。
+
+```ts
+import { createEventConsumer } from '@ts-es/core';
+
+const consumer = createEventConsumer({
+  subscriber,
+  config: { groupId: 'notification-service', errorStrategy: 'DEAD_LETTER', dlq: { publisher } },
+  eventSerializer: serializer,
+});
+consumer.onEvent('events.user', async (event, message) => {
+  if (event.type === 'UserRegistered') await sendWelcomeMail(event);
+});
+consumer.start();
+// 終了時(購読を閉じ、処理中のメッセージの完了を待つ)
+await consumer.stop();
+```
+
+- ハンドラーは `addHandler(topics, asyncEventHandler)` / `onMessage(topics, handler)` / `onEvent(topics, handler)` で、開始前に登録します
+- 失敗時の戦略は `LOG_AND_CONTINUE`(既定)/ `STOP_ON_ERROR` / `DEAD_LETTER`。`DEAD_LETTER` は `maxDeliveryAttempts` 回まで再試行し、失敗が続いたら `<topic>.dlq` へ退避してコミットします
+
+### プロジェクション
+
+`createProjectionManager` は、イベントストアの全イベントをグローバルポジション順に読んで Projector に渡し、チェックポイントを保存します。
+
+```ts
+import { createProjectionManager, defineStoredEventProjector } from '@ts-es/core';
+import { createPostgresProjectionCheckpoint } from '@ts-es/postgres';
+
+const counterProjector = defineStoredEventProjector({
+  projectorId: 'CounterView',
+  handledEventTypes: ['CounterCreated', 'CounterIncremented'],
+  project: async (event) => {
+    const counterEvent = serializer.deserialize(event.payload, event.eventType, event.schemaVersion);
+    // リードモデルを更新する(同じイベントを再び投影しても安全にする)
+  },
+  reset: async () => {
+    // リビルドの前に呼ばれる
+  },
+});
+
+const projectionManager = createProjectionManager({
+  eventStore,
+  checkpoint: createPostgresProjectionCheckpoint(database),
+  projectors: [counterProjector],
+});
+await projectionManager.catchUp('CounterView'); // 最新まで一度だけ追いつく
+projectionManager.startAllTracking(); // pollingInterval ごとに追跡する
+await projectionManager.rebuild('CounterView'); // reset してから最初から投影し直す
+await projectionManager.stopAllTracking();
+```
+
+- イベントは at-least-once で投影されます(チェックポイントの保存前に失敗すると再投影)
+- PostgreSQL のイベントストアは globalPosition を直列に採番するため、並行して append されていても追跡がイベントを読み飛ばすことはありません
+
+### Saga
+
+`defineSaga` で Saga を定義し、`createSagaManager` がイベントを受けて状態遷移とコマンドの発行を行います。
+
+```ts
+import {
+  createCommandBusSagaCommandDispatcher,
+  createSagaCommandDelivery,
+  createSagaCommandWorker,
+  createSagaManager,
+  defineSaga,
+  SagaTransition,
+} from '@ts-es/core';
+import { createPostgresSagaCommandStore, createPostgresSagaStore } from '@ts-es/postgres';
+
+const orderSaga = defineSaga<OrderSagaState, OrderEvent>({
+  sagaType: 'OrderSaga',
+  handledEventTypes: ['OrderPlaced', 'PaymentCompleted', 'PaymentFailed'],
+  timeout: 5 * 60 * 1000,
+  shouldStart: (event) => event.type === 'OrderPlaced',
+  extractSagaId: (event) => event.orderId,
+  createInitialState: (event) => ({ sagaId: event.orderId, status: 'STARTED', currentStep: 'placed', startedAt: new Date(), … }),
+  handle: (state, event) => {
+    switch (event.type) {
+      case 'OrderPlaced':
+        return SagaTransition.proceed({ ...state, status: 'IN_PROGRESS' }, [processPayment(state)]);
+      case 'PaymentCompleted':
+        return SagaTransition.complete({ ...state, status: 'COMPLETED' });
+      case 'PaymentFailed':
+        return SagaTransition.compensate({ ...state, status: 'COMPENSATING' }, [cancelOrder(state)]);
+    }
+  },
+});
+
+const commandDelivery = createSagaCommandDelivery({
+  commandStore: createPostgresSagaCommandStore(database),
+  serializer: sagaCommandSerializer,
+  dispatcher: createCommandBusSagaCommandDispatcher(commandBus),
+});
+const sagaManager = createSagaManager({
+  sagaStore: createPostgresSagaStore(database, sagaStateSerializer),
+  sagas: [orderSaga],
+  config: { commandDelivery },
+});
+await sagaManager.handle(event); // EventHandler や EventConsumer から呼ぶ
+sagaManager.startTimeoutProcessing();
+const sagaCommandWorker = createSagaCommandWorker({ delivery: commandDelivery });
+sagaCommandWorker.start();
+```
+
+- 開始イベントが再配信されても、既存の Saga を初期状態で上書きしません。状態の更新は楽観ロックで、並行遷移に負けた遷移は破棄します(イベントは再配信される前提)
+- `commandDelivery` を設定すると、状態の更新とコマンドの保存を 1 トランザクションで行い、コミット後に即時ディスパッチを試みます。失敗したコマンドは `createSagaCommandWorker` がリトライし(at-least-once)、`maxRetryCount` を超えたら DEAD にします
+- `onTimeout` を省略すると、タイムアウトした Saga は `TIMEOUT` エラーで失敗します
+- `createCommandBusSagaCommandDispatcher` は、raise された `DomainError` を `cause` に持つ `Error` に変換し、配送のリトライに乗せます
+
+### ワーカーの停止
+
+`createOutboxRelay` / `createEventConsumer` / `createProjectionManager` / `createSagaManager` / `createSagaCommandWorker` / `createSnapshotWorker` は `signal`(`AbortSignal`)を受け取れます。中断するとワーカーが止まります。`stop()` は外部の signal を中断せず、処理中の作業の完了を待ちます。
+
+```ts
+const controller = new AbortController();
+const relay = createOutboxRelay({ outboxStore, eventPublisher, signal: controller.signal });
+relay.start();
+process.on('SIGTERM', () => controller.abort());
+```
+
 ### PostgreSQL
 
-`@ts-es/postgres` はイベントストア・コマンド冪等性ストア・スナップショットストアの PostgreSQL 実装です。DB クライアントは [node-postgres](https://node-postgres.com/)(`pg`、peer dependency)を使います。
+`@ts-es/postgres` はイベントストア・コマンド冪等性ストア・スナップショットストア・Outbox ストア・プロジェクションのチェックポイント・Saga ストアの PostgreSQL 実装と、トランザクショナルなイベントディスパッチャーです。DB クライアントは [node-postgres](https://node-postgres.com/)(`pg`、peer dependency)を使います。
 
 ```ts
 import { Pool } from 'pg';
@@ -234,6 +387,10 @@ import {
   createPostgresCommandIdempotencyStore,
   createPostgresDatabase,
   createPostgresEventStore,
+  createPostgresOutboxStore,
+  createPostgresProjectionCheckpoint,
+  createPostgresSagaCommandStore,
+  createPostgresSagaStore,
   createPostgresSnapshotRequestStore,
   createPostgresSnapshotStore,
 } from '@ts-es/postgres';
@@ -244,6 +401,11 @@ const idempotencyStore = createPostgresCommandIdempotencyStore(database);
 // 集約の状態は SnapshotSerializer(serialize / deserialize)でバイト列にして保存する
 const snapshotStore = createPostgresSnapshotStore(database, snapshotSerializer);
 const snapshotRequestStore = createPostgresSnapshotRequestStore(database);
+// Outbox / プロジェクション / Saga(使い方は上の各節を参照)
+const outboxStore = createPostgresOutboxStore(database);
+const checkpoint = createPostgresProjectionCheckpoint(database);
+const sagaStore = createPostgresSagaStore(database, sagaStateSerializer);
+const sagaCommandStore = createPostgresSagaCommandStore(database);
 
 // 進行中のトランザクションがあれば、ストアの操作はそれに参加する(reuse-or-create)
 await either((raise) =>
@@ -256,6 +418,7 @@ await either((raise) =>
 
 - トランザクションは `AsyncLocalStorage` で非同期の呼び出し文脈に沿って伝播します。ブロックが例外を投げる(`raise` を含む)とロールバックします。`{ topLevel: true }` で常に新しいトランザクションを、`{ isolationLevel: 'REPEATABLE READ' }` で分離レベルを指定できます
 - 同じ集約への同時 append は 1 件だけが成功し、残りは `OptimisticLockError` になります。globalPosition は DB で直列に採番するため、重複もコミット順の逆転も起きません
+- Saga ストアの `updateWithCommands` は、同じ `database` から作った Saga コマンドストアと組み合わせると、状態の更新とコマンドの保存を 1 トランザクションで行います
 - スキーマは同梱のマイグレーション SQL `@ts-es/postgres/migrations/V1__es_baseline.sql`(Flyway の命名規約)を、マイグレーションツールや `psql` で適用して作ります
 
 ### テスト
@@ -294,7 +457,7 @@ describe('increment', () => {
 
 - `thenEvents` のスコープには `single` / `event(index, type)` / `hasSize` / `hasTypes` / `isEmpty` / `events` があります。イベントとエラーは `type` で判定します
 - コマンドが期待と異なる結果になった場合、エラー・集約・イベントの内容を失敗メッセージに表示します
-- インメモリ実装: `createInMemoryEventStore(serializer)` / `createInMemoryCommandIdempotencyStore()` / `createInMemorySnapshotStore()` / `createInMemorySnapshotRequestStore()` / `createInMemoryEventSubscriber()`(`send` でメッセージを注入)/ `createRecordingEventPublisher()`(`published` に記録)
+- インメモリ実装: `createInMemoryEventStore(serializer)` / `createInMemoryCommandIdempotencyStore()` / `createInMemorySnapshotStore()` / `createInMemorySnapshotRequestStore()` / `createInMemoryOutboxStore()` / `createInMemoryProjectionCheckpoint()` / `createInMemorySagaStore()` / `createInMemorySagaCommandStore()` / `createInMemoryEventSubscriber()`(`send` でメッセージを注入)/ `createRecordingEventPublisher()`(`published` に記録)
 - Testcontainers を使う統合テストは `describe.runIf(await dockerTestsEnabled())(…)` で、Docker の無いローカル環境ではスキップできます(`CI=true` では常に実行)。`testcontainers` は optional な peer dependency です
 
 ### その他
