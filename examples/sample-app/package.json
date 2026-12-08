@@ -1,0 +1,22 @@
+{
+  "name": "@ts-es/sample-app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "サンプルアプリ(SNS サービス)",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@ts-es/core": "workspace:*",
+    "@ts-es/kafka": "workspace:*",
+    "@ts-es/postgres": "workspace:*",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ts-es/testing": "workspace:*",
+    "@types/pg": "8.23.1"
+  }
+}

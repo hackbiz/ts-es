@@ -1,0 +1,39 @@
+# サンプルアプリの動作確認用の PostgreSQL と Kafka(移植元: docker-compose.yml)
+#
+# PostgreSQL は初回起動時にフレームワークとサンプルアプリのマイグレーションを適用する
+# (docker-entrypoint-initdb.d のファイル名順)。適用し直すときは `docker compose down -v` でボリュームごと消す。
+services:
+  postgres:
+    image: postgres:19-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: eventsourcing
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ../../packages/postgres/migrations/V1__es_baseline.sql:/docker-entrypoint-initdb.d/01_es_baseline.sql:ro
+      - ./migrations/V1__sample_read_model.sql:/docker-entrypoint-initdb.d/02_sample_read_model.sql:ro
+      - postgres_data:/var/lib/postgresql
+
+  kafka:
+    image: apache/kafka:4.4.0
+    ports:
+      - "29092:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+
+volumes:
+  postgres_data:

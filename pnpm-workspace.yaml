@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - examples/*
 
 # testcontainers の推移的依存のビルドスクリプトは実行しない
 # (ssh2 / cpu-features はオプションのネイティブ拡張、protobufjs はインストール後のバージョン確認のみ)

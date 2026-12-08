@@ -1,10 +1,29 @@
 {
   "name": "@ts-es/otel",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "OpenTelemetry によるメトリクスとトレーシング",
+  "keywords": [
+    "event-sourcing",
+    "opentelemetry",
+    "observability",
+    "metrics",
+    "tracing"
+  ],
+  "homepage": "https://github.com/hackbiz/ts-es/tree/main/packages/otel#readme",
+  "bugs": {
+    "url": "https://github.com/hackbiz/ts-es/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hackbiz/ts-es.git",
+    "directory": "packages/otel"
+  },
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
+  "engines": {
+    "node": ">=26"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -12,8 +31,13 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src"
   ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   },

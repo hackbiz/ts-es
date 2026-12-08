@@ -228,6 +228,59 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
+  examples/getting-started:
+    dependencies:
+      '@ts-es/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ts-es/postgres':
+        specifier: workspace:*
+        version: link:../../packages/postgres
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
+      '@ts-es/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      testcontainers:
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
+
+  examples/sample-app:
+    dependencies:
+      '@ts-es/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@ts-es/kafka':
+        specifier: workspace:*
+        version: link:../../packages/kafka
+      '@ts-es/postgres':
+        specifier: workspace:*
+        version: link:../../packages/postgres
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@ts-es/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
   packages/core:
     dependencies:
       '@standard-schema/spec':
@@ -243,9 +296,6 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
-      '@testcontainers/kafka':
-        specifier: 12.2.2
-        version: 12.2.2(bare-buffer@3.7.4)
       '@ts-es/postgres':
         specifier: workspace:*
         version: link:../postgres
@@ -321,6 +371,9 @@ importers:
         specifier: workspace:*
         version: link:../core
     devDependencies:
+      '@testcontainers/kafka':
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)
       '@testcontainers/postgresql':
         specifier: 12.2.2
         version: 12.2.2(bare-buffer@3.7.4)

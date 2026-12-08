@@ -14,11 +14,16 @@ const COLUMNS = `seq, id, aggregate_id, aggregate_type, event_type, payload, met
   claimed_by,
   claimed_until AT TIME ZONE 'UTC' AS claimed_until`;
 
+/** クレームを直列化するアドバイザリロックのキー(任意の定数) */
+const CLAIM_LOCK_KEY = 0x7473_6573_6f62;
+
 /**
  * PostgreSQL の OutboxStore を作る
  *
- * seq は DB(BIGSERIAL)が採番する。`claimPending` は `FOR UPDATE SKIP LOCKED` で候補を選び、
- * 並行するクレーム同士がブロックせずに別の行を取れるようにする(正しさは lease の条件で担保する)。
+ * seq は DB(BIGSERIAL)が採番する。`claimPending` はトランザクションのアドバイザリロックで
+ * クレーム同士を直列化してから、`FOR UPDATE SKIP LOCKED` で候補を選んで UPDATE する。
+ * 移植元は直列化しないが、それでは並行するクレームが互いの未コミットのクレームを見られず、
+ * 同じ集約の先頭と後続を別々のインスタンスがクレームして配信の順序が逆転しうる。
  * すべての DB アクセスは `database.transaction`(reuse-or-create)で実行するため、
  * イベントの保存と同じトランザクションで Outbox に書き込める。
  */
@@ -71,6 +76,8 @@ export function createPostgresOutboxStore(database: PostgresDatabase): OutboxSto
 
     claimPending: (instanceId, limit, leaseUntil, now) =>
       database.transaction(async (tx) => {
+        // 先に始まったクレームのコミットを待ち、そのクレームが見えるスナップショットで候補を選ぶ
+        await tx.query('SELECT pg_advisory_xact_lock($1)', [CLAIM_LOCK_KEY]);
         // クレームできる = 未クレーム / lease 失効 / 自インスタンスの既存クレーム(lease 延長)。
         // 同一集約に他インスタンスの有効なクレームがあれば、その集約は丸ごと除外する
         // (集約単位の分担を保証し、順序が複数インスタンスに分かれるのを防ぐ)

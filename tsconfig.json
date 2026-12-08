@@ -11,5 +11,14 @@
       "@ts-es/testing": ["./packages/testing/src/index.ts"]
     }
   },
-  "include": ["packages/*/src", "packages/*/test", "packages/*/fixtures", "vitest.config.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/*/test",
+    "packages/*/fixtures",
+    "examples/*/src",
+    "examples/*/test",
+    "examples/*/*.ts",
+    "test",
+    "vitest.config.ts"
+  ]
 }

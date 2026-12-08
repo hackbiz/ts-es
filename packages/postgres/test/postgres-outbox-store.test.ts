@@ -222,6 +222,34 @@ describe.runIf(await dockerTestsEnabled())('PostgresOutboxStore', () => {
       const extended = await store.claimPending('instance-A', 10, at(2), at(0));
       expect(extended.map((found) => found.claimedUntil)).toEqual([at(2)]);
     });
+
+    it('並行するクレームでも、1 つの集約のエントリが複数のインスタンスに分かれない', async () => {
+      // SKIP LOCKED だけでは、並行するクレームが同じ集約の先頭と後続を別々にロックできてしまう
+      // (どちらのトランザクションも、相手のクレームがコミットされる前に除外の条件を評価するため)
+      const store = setup();
+      for (let round = 0; round < 5; round++) {
+        await postgres.pool.query('TRUNCATE outbox');
+        for (let aggregate = 1; aggregate <= 100; aggregate++) {
+          await store.saveAll([1, 2, 3].map((n) => entry(`agg-${aggregate}`, `Event${n}`)));
+        }
+
+        const claims = await Promise.all(
+          ['A', 'B', 'C', 'D'].map((instance) =>
+            store.claimPending(`instance-${instance}`, 1000, at(1), at(0)),
+          ),
+        );
+
+        const owners = Map.groupBy(
+          claims.flatMap((claimed, index) => claimed.map((found) => ({ found, index }))),
+          ({ found }) => found.aggregateId,
+        );
+        const split = [...owners].filter(
+          ([, claimed]) => new Set(claimed.map(({ index }) => index)).size > 1,
+        );
+        expect(split.map(([aggregateId]) => aggregateId)).toEqual([]);
+        expect(claims.flat()).toHaveLength(300);
+      }
+    });
   });
 
   describe('Relay の 2 インスタンス並行', () => {

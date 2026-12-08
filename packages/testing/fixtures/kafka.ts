@@ -1,8 +1,8 @@
 // Testcontainers で Kafka(KRaft)を起動するテスト用ヘルパー
 import { KafkaContainer, type StartedKafkaContainer } from '@testcontainers/kafka';
+import { KafkaConfig } from '@ts-es/kafka';
 import { getContainerRuntimeClient } from 'testcontainers';
 import { afterAll, beforeAll } from 'vitest';
-import { KafkaConfig } from '../../src/index.ts';
 
 /** KafkaContainer がホスト向けに公開するリスナーのポート */
 const KAFKA_PORT = 9093;
