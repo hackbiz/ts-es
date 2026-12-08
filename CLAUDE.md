@@ -102,8 +102,21 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
    - ログは出さない(移植元のログは info / debug と、例外として伝える失敗のログだけ)
    - 統合テストは `@testcontainers/kafka` の `KafkaContainer`(`confluentinc/cp-kafka:8.4.1`、KRaft。Node 版は `apache/kafka` イメージに未対応)を `packages/kafka/test/support/kafka.ts` で起動する。ブローカーの一時停止は Docker の pause / unpause
    - 完了条件(Outbox → Kafka → Consumer がブローカーの一時停止と再開をまたいでも欠落・順序逆転しない)は、移植元の integration-tests の `MultiInstanceOutboxKafkaTest` を移植した `packages/kafka/test/outbox-kafka.test.ts` で検証する。PostgreSQL のヘルパー `usePostgres` は `packages/testing/fixtures/postgres.ts` に置く
-11. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
-12. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
+11. **フレームワーク配線と可観測性(`createEventSourcingFramework` / `@ts-es/otel`)**
+   - フレームワークは `@ts-es/postgres` の `createEventSourcingFramework(options)`(移植元は framework-jdbc)。Builder ではなくオプションオブジェクトで、必須は `database` と `eventSerializer`(移植元が暗黙に使う Exposed のグローバル接続を明示する。ServiceLoader による自動発見は移植しない)
+   - 計測のフックは core の `Instrumentation`(`{ eventStore?, snapshotStore?, outboxRelay?, commandBusMiddleware?, projectionManager? }`、実行時依存ゼロの型)。`@ts-es/otel` の `otelMetrics({ meterProvider, prefix?, tags?, enable…Metrics? })` / `otelTracing({ tracerProvider, propagateCorrelationId? })` が返し、フレームワークの `metrics` / `tracing` に渡す。core と `@ts-es/postgres` は OpenTelemetry に依存しない。`@opentelemetry/api` は `@ts-es/otel` の peer dependency
+   - ストア(イベント・スナップショット)と Outbox Relay は tracing → metrics の順に包む(最外は metrics)。`applyMiddleware` の実行順は tracing → metrics → 冪等性 → イベントのディスパッチ。`commandBus((builder) => builder.register(…))` が推奨の経路で、イベントのディスパッチのミドルウェアの登録忘れが起きない
+   - `eventStore` / `snapshotStore` は `(components: FrameworkComponents) => store` のファクトリ(`components` は `database` / バージョニング適用後の `eventSerializer` / `snapshotSerializer` / `upcasterChain`)。それ以外のストアはインスタンスを渡す。既定はすべて `database` から作る PostgreSQL 実装(イベントストア、`snapshotSerializer` があればスナップショットストア、チェックポイント、スナップショットリクエストストア、Saga コマンドストア)。`outboxStore` と `sagaStore` に既定は無い
+   - 構成要素は構築時にすべて作る(移植元の `by lazy` は移植しない。TS のファクトリは生成時に IO をしない)。構成の誤り(空の `projectors` / `sagas` / `handlers`、スナップショットストアの無い `snapshotWorker`)は構築時に例外
+   - `versioning: { upcasters?, currentVersions?, codec? }` で `createVersionedEventSerializer` に包む。`processManagers` のファクトリにはプロセスマネージャーを含まないベースのディスパッチャーが渡る。Kafka の設定の代わりに `eventPublisher` を受け取り、`outboxStore` と揃えば Outbox Relay を配線する(`@ts-es/postgres` を `@ts-es/kafka` に依存させない)。`logger` はフレームワークが作るワーカーに渡す
+   - `start()`(snapshotWorker → outboxRelay → Projection の追跡 → Saga のタイムアウト監視 → Saga コマンドワーカー。起動中の `start()` は例外)/ `stop(): Promise<void>`(逆順。停止後は再 `start()` できる)。移植しないもの: `close()`、`requiredTables` / `createSchema`、CDC、`kafkaConfig` / `kafkaSubscriber`、`metricsConfig` / `tracingConfig`
+   - メトリクスは名前・属性を移植元に揃える(prefix の既定は `eventsourcing`)。Timer → 単位 `s` のヒストグラム、DistributionSummary → ヒストグラム、Counter → Counter、Gauge → ObservableGauge。command 属性と `CommandBus.dispatch {…}` のスパン名はコマンドの `type`、error_type はエラーの `type`
+   - Projection のゲージは 1 つの計器に projector 属性で観測し、チェックポイントと最新ポジションを `snapshotTtl`(既定 10000 ミリ秒)の間キャッシュする。移植元で未使用の `enableSagaMetrics` は移植しない
+   - Saga の計測は移植元どおり SagaManager を包む `EventHandler`(`createMetricsSagaEventHandler` / `createTracedSagaEventHandler`)で、フレームワークは自動配線しない。Outbox Relay のメトリクスは移植元と同じく、デコレータの `processOnce` を呼んだときだけ記録される(`start()` のポーリングは包んだ Relay 自身の `processOnce` を呼ぶ)
+   - トレーシングは `createTracingHelper({ tracerProvider, propagateCorrelationId? })` の `withSpan(name, options, block)`。`context.with` でスパンをアクティブにし、非同期境界をまたぐ伝播は OTel のコンテキストマネージャー(Node では `AsyncLocalStorageContextManager`)に任せる。raise しうるブロックは `withRaiseSpan(raise, …)` で、内側の `either` で受けて `raised=true` を付け、外側に raise し直す(core の `isRaiseSignal` は公開しない)
+   - テストは `packages/otel/test/support/otel.ts`(OTel SDK の `MeterProvider` + `collect()` する MetricReader、`TracerProvider` + `InMemorySpanExporter`)。SDK のスパンのエクスポートは非同期なので `forceFlush` してから読む
+12. **Kotlin 版とのデータ互換**: DB スキーマ(`V1__es_baseline.sql`)と JSON ペイロード形式は揃える。相互運用の保証はしない
+13. **スコープ外**: CDC(Debezium)、SQLite、iOS ターゲット、KSP コード生成
 
 ## Kotlin → TypeScript の対応
 
@@ -126,7 +139,8 @@ Kotlin 版イベントソーシング + DDD フレームワーク [hackbiz/event
 | `Long` | `number`(DB の BIGINT は number に変換) |
 | `Instant` | `Date`(保存は ISO-8601 文字列) |
 | `Uuid.generateV7()` | UUIDv7 |
-| Micrometer + OpenTelemetry | `@opentelemetry/api` に一本化 |
+| Micrometer + OpenTelemetry | `@opentelemetry/api` に一本化(`@ts-es/otel`)|
+| `EventSourcingFramework.builder()…build()`(遅延初期化) | `createEventSourcingFramework(options)`(構築時に作る)+ `Instrumentation` |
 | Kotest `DescribeSpec` | Vitest `describe` / `it` |
 | Kotest のマッチャー(テスト支援内) | `node:assert` |
 | `@EnabledIf(DockerRequired::class)` | `describe.runIf(await dockerTestsEnabled())` |
@@ -140,7 +154,7 @@ packages/
 ├── core/       # @ts-es/core      ← framework (commonMain + jvmMain)
 ├── postgres/   # @ts-es/postgres  ← framework-jdbc(CDC を除く)
 ├── kafka/      # @ts-es/kafka     ← framework-kafka
-├── otel/       # @ts-es/otel      ← framework の observability
+├── otel/       # @ts-es/otel      ← framework の observability(フレームワークの配線は postgres)
 └── testing/    # @ts-es/testing   ← framework-test-support
 examples/
 └── sample-app/ # ← sample-app

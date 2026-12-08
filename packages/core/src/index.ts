@@ -114,6 +114,7 @@ export {
   createSingleTopicResolver,
   type TopicResolver,
 } from './messaging/topic-resolver.ts';
+export type { Instrumentation } from './observability/instrumentation.ts';
 export type { ProjectionCheckpoint } from './projection/projection-checkpoint.ts';
 export {
   createProjectionManager,

@@ -6,6 +6,7 @@
     "paths": {
       "@ts-es/core": ["./packages/core/src/index.ts"],
       "@ts-es/kafka": ["./packages/kafka/src/index.ts"],
+      "@ts-es/otel": ["./packages/otel/src/index.ts"],
       "@ts-es/postgres": ["./packages/postgres/src/index.ts"],
       "@ts-es/testing": ["./packages/testing/src/index.ts"]
     }

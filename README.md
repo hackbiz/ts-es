@@ -463,6 +463,100 @@ await publisher.close();
 - リバランスでパーティションが他のインスタンスに移ると、引き継ぎ先がコミット済みオフセットの次から再配信します(at-least-once。重複はあり得ます)
 - 購読は反復を途中で終える(`break`)か `subscriber.close()` で止まり、コンシューマーはグループを抜けます
 
+### フレームワークの配線
+
+`@ts-es/postgres` の `createEventSourcingFramework` が、イベントストア・ディスパッチャー・各ワーカー・コマンドバスのミドルウェアをまとめて配線します。必須は `database` と `eventSerializer` だけで、ほかは PostgreSQL 実装が既定で使われます。
+
+```ts
+import { createEventSourcingFramework, createPostgresDatabase, createPostgresOutboxStore } from '@ts-es/postgres';
+
+const database = createPostgresDatabase(pool);
+const framework = createEventSourcingFramework({
+  database,
+  eventSerializer: serializer,
+  // 以下は省略可能
+  snapshotSerializer, // 設定するとスナップショットストア(PostgreSQL)を配線する
+  snapshotStrategy: eventCountSnapshotStrategy({ eventCountThreshold: 100 }),
+  outboxStore: createPostgresOutboxStore(database),
+  eventPublisher: createKafkaEventPublisher(kafkaConfig), // outboxStore と揃うと Outbox Relay を配線する
+  publishMode: 'BOTH',
+  topicResolver: createAggregateTypeTopicResolver(),
+  syncHandlers: [userReadModelUpdater],
+  processManagers: [(dispatcher) => userCreationProcessManager(dispatcher)],
+  versioning: { upcasters: [userRegisteredV1ToV2], currentVersions: { UserRegistered: 2 } },
+  projection: { projectors: [userProjector], config: { batchSize: 200 } },
+  saga: {
+    sagas: [orderSaga],
+    sagaStore: createPostgresSagaStore(database, sagaStateSerializer),
+    commandDispatcher: sagaCommandDispatcher,
+    commandSerializer: sagaCommandSerializer, // 設定するとコマンドを at-least-once で配送する
+  },
+  snapshotWorker: { handlers: [userRepository] },
+  metrics: otelMetrics({ meterProvider }),
+  tracing: otelTracing({ tracerProvider }),
+});
+
+// ミドルウェア(tracing → metrics → 冪等性 → イベントのディスパッチ)を適用したコマンドバス
+const commandBus = framework.commandBus((builder) =>
+  builder.register('RegisterUser', registerUserHandler),
+);
+
+framework.start(); // スナップショットワーカー・Outbox Relay・Projection の追跡・Saga のワーカーを起動
+// 終了時
+await framework.stop();
+```
+
+- `framework.commandBus(…)`(または `framework.applyMiddleware(bus)`)を使えば、イベントのディスパッチのミドルウェアの登録忘れ(コマンドは成功するがイベントが保存されない)が起きません。`commandIdempotencyStore` を設定すると冪等性のミドルウェアも組み込みます
+- `eventStore` / `snapshotStore` は `(components) => store` のファクトリで差し替えられます(`components.eventSerializer` はバージョニング適用後のもの)。ほかのストア(`projection.checkpoint` / `snapshotWorker.requestStore` / `saga.commandStore` など)はインスタンスを渡します
+- 構成要素は構築時にすべて作り、構成の誤り(空の `projectors`、スナップショットストアの無い `snapshotWorker` など)は構築時に例外になります
+- 配線した構成要素は `framework.eventStore` / `framework.eventDispatcher` / `framework.projectionManager` / `framework.sagaManager` / `framework.snapshotRequestStore` などで取り出せます
+
+### 可観測性(OpenTelemetry)
+
+`@ts-es/otel` は OpenTelemetry のメトリクスとトレーシングでフレームワークを計測します。`@opentelemetry/api` は peer dependency です(SDK の初期化は利用者が行います)。
+
+```ts
+import { metrics, trace } from '@opentelemetry/api';
+import { otelMetrics, otelTracing } from '@ts-es/otel';
+
+const framework = createEventSourcingFramework({
+  database,
+  eventSerializer: serializer,
+  metrics: otelMetrics({
+    meterProvider: metrics.getMeterProvider(),
+    prefix: 'eventsourcing', // 既定
+    tags: { app: 'my-service' }, // すべてのメトリクスに付ける属性
+    enableSnapshotStoreMetrics: false, // 計測ごとに無効にできる(既定はすべて有効)
+  }),
+  tracing: otelTracing({ tracerProvider: trace.getTracerProvider() }),
+});
+```
+
+| メトリクス | 種類 | 属性 |
+|---|---|---|
+| `{prefix}.events.appended` / `{prefix}.events.appended.batch_size` | Counter / Histogram | `aggregate_type` |
+| `{prefix}.eventstore.append.duration` | Histogram(秒) | `aggregate_type`, `outcome` |
+| `{prefix}.eventstore.optimistic_lock.failures` | Counter | `aggregate_type` |
+| `{prefix}.eventstore.load.duration` / `.load.event_count` / `.find_all.duration` / `.find_all.event_count` | Histogram | - |
+| `{prefix}.command.dispatched` / `{prefix}.command.duration` / `{prefix}.command.failed` | Counter / Histogram(秒) / Counter | `command`(コマンドの `type`)、`outcome` / `error_type` |
+| `{prefix}.snapshot.created` / `.hit` / `.miss` | Counter | `aggregate_type` |
+| `{prefix}.outbox.process.duration` / `{prefix}.outbox.events.published` | Histogram(秒) / Counter | - |
+| `{prefix}.projection.position` / `{prefix}.projection.lag` | ObservableGauge | `projector` |
+| `{prefix}.saga.handle.duration` / `{prefix}.saga.events.processed` | Histogram(秒) / Counter | `event_type`, `outcome` |
+
+| スパン | 属性 |
+|---|---|
+| `EventStore.append` | `aggregate_id`, `aggregate_type`, `event_count`, `expected_version`, `correlation_id`, `causation_id` |
+| `EventStore.findByAggregateId` / `EventStore.findAll` | `aggregate_id`, `from_version` / `from_position`, `limit`、`event_count` |
+| `CommandBus.dispatch {type}` | `command`, `command_id`, `correlation_id` |
+| `SagaManager.handle` | `event_type`, `aggregate_id`, `correlation_id`, `causation_id` |
+
+- スパンは非同期境界をまたいでアクティブなまま伝播します(Node では SDK が登録する `AsyncLocalStorageContextManager` が必要です)。コマンドのスパンの中で保存したイベントのスパンは、コマンドのスパンの子になります
+- raise されたエラーはスパンのエラーにせず、`raised=true` 属性を付けます。例外はエラーとして記録します
+- Saga の計測はフレームワークが自動では配線しません。`createSagaManager` で作った SagaManager を包む同期ハンドラーとして登録します: `syncHandlers: [createTracedSagaEventHandler(sagaManager, createTracingHelper({ tracerProvider })), createMetricsSagaEventHandler(sagaManager, { meter, prefix: 'eventsourcing' })]`
+- Outbox Relay のメトリクスは、計測で包んだ Relay の `processOnce()` を呼んだときに記録されます(移植元と同じく、`start()` のバックグラウンドのポーリングは計測しません)
+- デコレータは個別にも使えます: `createInstrumentedEventStore` / `createInstrumentedSnapshotStore` / `createInstrumentedOutboxRelay` / `createMetricsCommandBusMiddleware` / `registerProjectionMetrics` / `createTracedEventStore` / `createTracingCommandBusMiddleware`
+
 ### テスト
 
 `@ts-es/testing` の `aggregateFixture` で、集約のコマンドを Given-When-Then 形式で検証できます。検証の失敗は `node:assert` の `AssertionError` で通知するため、テストランナーを問いません。

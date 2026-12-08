@@ -5,6 +5,12 @@ export {
   type Transaction,
   type TransactionOptions,
 } from './database.ts';
+export {
+  createEventSourcingFramework,
+  type EventSourcingFramework,
+  type EventSourcingFrameworkOptions,
+  type FrameworkComponents,
+} from './event-sourcing-framework.ts';
 export { createPostgresCommandIdempotencyStore } from './postgres-command-idempotency-store.ts';
 export { createPostgresEventStore } from './postgres-event-store.ts';
 export { createPostgresOutboxStore } from './postgres-outbox-store.ts';

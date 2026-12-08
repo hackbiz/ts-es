@@ -10,6 +10,7 @@ export default defineConfig({
     alias: [
       { find: /^@ts-es\/core$/, replacement: source('./packages/core/src/index.ts') },
       { find: /^@ts-es\/kafka$/, replacement: source('./packages/kafka/src/index.ts') },
+      { find: /^@ts-es\/otel$/, replacement: source('./packages/otel/src/index.ts') },
       { find: /^@ts-es\/postgres$/, replacement: source('./packages/postgres/src/index.ts') },
       { find: /^@ts-es\/testing$/, replacement: source('./packages/testing/src/index.ts') },
     ],
